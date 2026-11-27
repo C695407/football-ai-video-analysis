@@ -35,6 +35,9 @@ data/
 datasets/
 videos/
 
+# Analysis runs (video_meta, manifests, jsonl/csv). Never commit these.
+outputs/
+
 # IDE and OS
 .idea/
 .vscode/

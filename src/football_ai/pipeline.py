@@ -1,0 +1,355 @@
+"""Run enabled stages and record status plus timing in the run manifest.
+
+Phase 1 ships a placeholder for every stage. Enabled placeholders finish as
+``not_implemented`` so the directory contract is real before detection,
+tracking, OCR, calibration, metrics, or the report exist. Disabled stages are
+``skipped``. An unexpected exception is ``failed`` and stops later stages.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Protocol
+
+from football_ai import __version__
+from football_ai.config import RunConfig, validate_config
+from football_ai.errors import ConfigError, StageFailedError
+from football_ai.io import (
+    RunPaths,
+    initialize_summary_artifacts,
+    prepare_run_dir,
+    write_run_manifest,
+    write_video_meta,
+)
+from football_ai.schemas import (
+    STAGE_NAMES,
+    STATUS_FAILED,
+    STATUS_NOT_IMPLEMENTED,
+    STATUS_NOT_STARTED,
+    STATUS_SKIPPED,
+    STATUS_SUCCEEDED,
+    AnalysisWindow,
+    RunManifest,
+    StageStatusRecord,
+)
+from football_ai.video.probe import VideoMetadata, probe_video
+
+Clock = Callable[[], datetime]
+
+
+class StageOutcome:
+    """What a stage reports when it returns normally."""
+
+    def __init__(self, status: str, message: str = "") -> None:
+        if status not in {STATUS_SUCCEEDED, STATUS_NOT_IMPLEMENTED, STATUS_FAILED}:
+            raise ValueError(
+                "StageOutcome status must be succeeded, not_implemented, or failed, "
+                f"got {status!r}."
+            )
+        self.status = status
+        self.message = message
+
+
+class Stage(Protocol):
+    """One named step in a match-analysis run."""
+
+    name: str
+
+    def is_enabled(self, config: RunConfig) -> bool:
+        """Return whether this stage should run for ``config``."""
+
+    def run(self, context: RunContext) -> StageOutcome:
+        """Execute the stage. Raise to record ``failed`` and stop the pipeline."""
+
+
+@dataclass
+class RunContext:
+    """Inputs a stage may read. Stages must not modify the source video."""
+
+    config: RunConfig
+    metadata: VideoMetadata
+    paths: RunPaths
+    window: AnalysisWindow
+    run_id: str
+
+
+_PHASE_NOTES: dict[str, str] = {
+    "detect": "Player detection is not implemented in this phase.",
+    "track": "Player tracking is not implemented in this phase.",
+    "jersey_ocr": "Jersey-number OCR is not implemented in this phase.",
+    "calibrate": "Pitch calibration is not implemented in this phase.",
+    "metrics": "Meter-based running metrics are not implemented in this phase.",
+    "report": "The match report is not implemented in this phase.",
+}
+
+
+class PlaceholderStage:
+    """Record an enabled stage as not implemented, without running a model."""
+
+    def __init__(self, name: str) -> None:
+        if name not in STAGE_NAMES:
+            raise ValueError(f"Unknown stage {name!r}. Expected one of {STAGE_NAMES}.")
+        self.name = name
+
+    def is_enabled(self, config: RunConfig) -> bool:
+        return config.stages.is_enabled(self.name)
+
+    def run(self, context: RunContext) -> StageOutcome:
+        del context
+        return StageOutcome(status=STATUS_NOT_IMPLEMENTED, message=_PHASE_NOTES[self.name])
+
+
+def default_stages() -> list[Stage]:
+    """Return the six contract stages in manifest order."""
+
+    return [PlaceholderStage(name) for name in STAGE_NAMES]
+
+
+class Pipeline:
+    """Execute stages in order and collect manifest records."""
+
+    def __init__(self, stages: Sequence[Stage]) -> None:
+        names = [stage.name for stage in stages]
+        if any(name not in STAGE_NAMES for name in names):
+            unknown = [name for name in names if name not in STAGE_NAMES]
+            raise ValueError(f"Unknown stage name(s): {unknown}.")
+        duplicates = {name for name in names if names.count(name) > 1}
+        if duplicates:
+            raise ValueError(f"Duplicate stage name(s): {sorted(duplicates)}.")
+        self.stages = list(stages)
+
+    def run(self, context: RunContext, *, clock: Clock | None = None) -> list[StageStatusRecord]:
+        now = clock or utcnow
+        records: list[StageStatusRecord] = []
+        failed_name: str | None = None
+        for stage in self.stages:
+            enabled = stage.is_enabled(context.config)
+            if failed_name is not None:
+                records.append(
+                    StageStatusRecord(
+                        name=stage.name,
+                        enabled=enabled,
+                        status=STATUS_NOT_STARTED,
+                        started_at=None,
+                        finished_at=None,
+                        elapsed_sec=None,
+                        message=f"Not started because stage {failed_name!r} failed.",
+                    )
+                )
+                continue
+            if not enabled:
+                stamp = format_timestamp(now())
+                records.append(
+                    StageStatusRecord(
+                        name=stage.name,
+                        enabled=False,
+                        status=STATUS_SKIPPED,
+                        started_at=stamp,
+                        finished_at=stamp,
+                        elapsed_sec=0.0,
+                        message="Disabled in the run configuration.",
+                    )
+                )
+                continue
+            started_at = format_timestamp(now())
+            timer = time.perf_counter()
+            try:
+                outcome = stage.run(context)
+            except Exception as exc:  # noqa: BLE001 - recorded, then the run stops
+                message = str(exc).strip() or exc.__class__.__name__
+                records.append(
+                    StageStatusRecord(
+                        name=stage.name,
+                        enabled=True,
+                        status=STATUS_FAILED,
+                        started_at=started_at,
+                        finished_at=format_timestamp(now()),
+                        elapsed_sec=round(time.perf_counter() - timer, 6),
+                        message=message,
+                    )
+                )
+                failed_name = stage.name
+                continue
+            if not isinstance(outcome, StageOutcome):
+                records.append(
+                    StageStatusRecord(
+                        name=stage.name,
+                        enabled=True,
+                        status=STATUS_FAILED,
+                        started_at=started_at,
+                        finished_at=format_timestamp(now()),
+                        elapsed_sec=round(time.perf_counter() - timer, 6),
+                        message=f"Stage returned {type(outcome).__name__}, expected StageOutcome.",
+                    )
+                )
+                failed_name = stage.name
+                continue
+            records.append(
+                StageStatusRecord(
+                    name=stage.name,
+                    enabled=True,
+                    status=outcome.status,
+                    started_at=started_at,
+                    finished_at=format_timestamp(now()),
+                    elapsed_sec=round(time.perf_counter() - timer, 6),
+                    message=outcome.message,
+                )
+            )
+            if outcome.status == STATUS_FAILED:
+                failed_name = stage.name
+        return records
+
+
+def execute_run(
+    config: RunConfig,
+    *,
+    run_dir: Path | None = None,
+    config_path: Path | None = None,
+    stages: Sequence[Stage] | None = None,
+    run_id: str | None = None,
+    clock: Clock | None = None,
+) -> RunManifest:
+    """Probe the video, write the run contract, and execute ``stages``.
+
+    The manifest is written even when a stage fails, and the failure is then
+    re-raised as :class:`StageFailedError`. ``not_implemented`` is a successful
+    infrastructure result: the stage was enabled and honestly did no model work.
+    """
+
+    validate_config(config, require_video=True)
+    video_path = config.input.video_path
+    if video_path is None:
+        raise ConfigError(
+            "No input video. Pass --video <path> or set input.video_path in the YAML config. "
+            "Do not hardcode a video path in the repository."
+        )
+    now = clock or utcnow
+    created = now()
+    resolved_run_id = _validate_run_id(run_id) if run_id is not None else new_run_id(created)
+    metadata = probe_video(video_path)
+    window = resolve_window(metadata, config)
+    if run_dir is None:
+        destination = Path(config.output.directory) / resolved_run_id
+    else:
+        destination = Path(run_dir)
+    paths = prepare_run_dir(destination)
+    write_video_meta(paths.video_meta, metadata)
+    initialize_summary_artifacts(paths)
+
+    context = RunContext(
+        config=config,
+        metadata=metadata,
+        paths=paths,
+        window=window,
+        run_id=resolved_run_id,
+    )
+    pipeline = Pipeline(default_stages() if stages is None else stages)
+    records = pipeline.run(context, clock=now)
+    manifest = build_manifest(
+        run_id=resolved_run_id,
+        created_at=created,
+        config=config,
+        config_path=config_path,
+        metadata=metadata,
+        paths=paths,
+        window=window,
+        stages=records,
+    )
+    write_run_manifest(paths.run_manifest, manifest)
+    failed = next((record for record in records if record.status == STATUS_FAILED), None)
+    if failed is not None:
+        raise StageFailedError(failed.name, failed.message)
+    return manifest
+
+
+def resolve_window(metadata: VideoMetadata, config: RunConfig) -> AnalysisWindow:
+    """Clip the requested start/duration to the probed video duration."""
+
+    start = config.input.start_sec
+    duration = config.input.duration_sec
+    if start >= metadata.duration_sec:
+        raise ConfigError(
+            f"input.start_sec ({start}) is outside the probed video duration "
+            f"({metadata.duration_sec}s). Choose a start time inside the video."
+        )
+    remaining = metadata.duration_sec - start
+    if duration is None:
+        effective = remaining
+    else:
+        effective = min(duration, remaining)
+    if effective <= 0:
+        raise ConfigError(
+            f"The analysis window starting at {start}s has no positive length "
+            f"inside a video of {metadata.duration_sec}s."
+        )
+    return AnalysisWindow(
+        start_sec=start,
+        duration_sec=duration,
+        effective_start_sec=start,
+        effective_duration_sec=effective,
+    )
+
+
+def build_manifest(
+    *,
+    run_id: str,
+    created_at: datetime,
+    config: RunConfig,
+    config_path: Path | None,
+    metadata: VideoMetadata,
+    paths: RunPaths,
+    window: AnalysisWindow,
+    stages: Sequence[StageStatusRecord],
+) -> RunManifest:
+    return RunManifest(
+        run_id=run_id,
+        created_at=format_timestamp(created_at),
+        video_path=str(metadata.path),
+        config_path=str(config_path.resolve()) if config_path is not None else None,
+        output_dir=str(paths.root),
+        window=window,
+        runtime={
+            "device": config.runtime.device,
+            "fp16": config.runtime.fp16,
+            "max_vram_gb": config.runtime.max_vram_gb,
+        },
+        stages=tuple(stages),
+        artifacts=paths.artifact_names(),
+        football_ai_version=__version__,
+    )
+
+
+def new_run_id(now: datetime) -> str:
+    """Return a sortable run id such as ``20261127T162030Z-ab12cd34``."""
+
+    compact = format_timestamp(now).replace("-", "").replace(":", "")
+    return f"{compact}-{uuid.uuid4().hex[:8]}"
+
+
+def format_timestamp(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _validate_run_id(run_id: str) -> str:
+    if (
+        not isinstance(run_id, str)
+        or not run_id.strip()
+        or run_id.strip() in {".", ".."}
+        or "/" in run_id
+        or "\\" in run_id
+    ):
+        raise ConfigError(
+            f"run_id must be a single directory name, got {run_id!r}."
+        )
+    return run_id.strip()

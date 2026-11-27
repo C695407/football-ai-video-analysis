@@ -1,0 +1,50 @@
+"""User-facing errors for the football-ai command line and library."""
+
+from __future__ import annotations
+
+
+class FootballAIError(Exception):
+    """Expected failure that the CLI should print and turn into a non-zero exit."""
+
+
+class ConfigError(FootballAIError):
+    """The run configuration is missing a required value or contains an invalid one."""
+
+
+class RunError(FootballAIError):
+    """A run directory could not be created or already contains another run."""
+
+
+class VideoError(FootballAIError):
+    """Base error for probing, clipping, and frame access."""
+
+
+class VideoNotFoundError(VideoError):
+    """The path does not exist."""
+
+
+class VideoUnreadableError(VideoError):
+    """The path exists but is not a readable video ffprobe can describe."""
+
+
+class FfprobeNotFoundError(VideoError):
+    """The ffprobe executable is missing or cannot be started."""
+
+
+class FfmpegNotFoundError(VideoError):
+    """The ffmpeg executable is missing or cannot be started."""
+
+
+class ClipExtractError(VideoError):
+    """ffmpeg could not write a time-bounded clip or frame."""
+
+
+class StageFailedError(FootballAIError):
+    """An enabled pipeline stage raised an unexpected error."""
+
+    def __init__(self, stage_name: str, message: str) -> None:
+        self.stage_name = stage_name
+        super().__init__(
+            f"Stage {stage_name!r} failed: {message}. "
+            "Partial stage status was written to run_manifest.json."
+        )

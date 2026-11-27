@@ -8,11 +8,17 @@ version = "0.1.0"
 description = "AI analysis system for broadcast football match videos"
 readme = "README.md"
 requires-python = ">=3.11"
-# Phase 0 keeps runtime dependencies empty. Install PyTorch / YOLO only after
-# switching the virtualenv to Python 3.12 (or 3.11) in Phase 1.
+# Phase 1 stays free of PyTorch, Ultralytics, and OpenCV. Video I/O uses
+# ffprobe/ffmpeg on PATH. Inference dependencies belong to later phases.
+dependencies = [
+    "PyYAML>=6.0",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+
+[project.scripts]
+football-ai = "football_ai.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

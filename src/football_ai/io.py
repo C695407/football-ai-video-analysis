@@ -1,0 +1,161 @@
+"""Writers for the standardized match-analysis run directory."""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from football_ai.errors import RunError
+from football_ai.schemas import (
+    PLAYER_SUMMARY_COLUMNS,
+    Detection,
+    MetricsSummary,
+    PlayerSummary,
+    RunManifest,
+    TrackPoint,
+)
+from football_ai.video.probe import VideoMetadata
+
+ARTIFACT_FILENAMES: dict[str, str] = {
+    "run_manifest": "run_manifest.json",
+    "video_meta": "video_meta.json",
+    "detections": "detections.jsonl",
+    "tracks": "tracks.jsonl",
+    "metrics_summary": "metrics_summary.json",
+    "players_summary": "players_summary.csv",
+}
+
+
+@dataclass(frozen=True)
+class RunPaths:
+    """Absolute paths of every contract file inside one run directory."""
+
+    root: Path
+    run_manifest: Path
+    video_meta: Path
+    detections: Path
+    tracks: Path
+    metrics_summary: Path
+    players_summary: Path
+
+    @classmethod
+    def for_root(cls, root: Path) -> RunPaths:
+        return cls(
+            root=root,
+            run_manifest=root / ARTIFACT_FILENAMES["run_manifest"],
+            video_meta=root / ARTIFACT_FILENAMES["video_meta"],
+            detections=root / ARTIFACT_FILENAMES["detections"],
+            tracks=root / ARTIFACT_FILENAMES["tracks"],
+            metrics_summary=root / ARTIFACT_FILENAMES["metrics_summary"],
+            players_summary=root / ARTIFACT_FILENAMES["players_summary"],
+        )
+
+    def artifact_names(self) -> dict[str, str]:
+        """Return contract keys mapped to file names relative to the run directory."""
+
+        return dict(ARTIFACT_FILENAMES)
+
+
+def prepare_run_dir(root: str | Path) -> RunPaths:
+    """Create an empty run directory, refusing to mix two runs in one folder."""
+
+    path = Path(root).expanduser().resolve()
+    if path.exists() and not path.is_dir():
+        raise RunError(
+            f"Output path exists and is not a directory: {path}. "
+            "Pass a new directory with --output."
+        )
+    if path.exists() and any(path.iterdir()):
+        raise RunError(
+            f"Output directory is not empty: {path}. "
+            "Choose a new --output path so this run does not overwrite another one."
+        )
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RunError(f"Could not create the run directory {path}. ({exc})") from exc
+    return RunPaths.for_root(path)
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    path.write_text(text, encoding="utf-8")
+
+
+def read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_jsonl(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [json.dumps(record, ensure_ascii=False) for record in records]
+    body = "" if not lines else "\n".join(lines) + "\n"
+    path.write_text(body, encoding="utf-8")
+
+
+def read_jsonl(path: Path) -> list[Any]:
+    records: list[Any] = []
+    text = path.read_text(encoding="utf-8")
+    if not text:
+        return records
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path} line {line_number} is not valid JSON.") from exc
+    return records
+
+
+def write_video_meta(path: Path, metadata: VideoMetadata) -> None:
+    write_json(path, metadata.to_dict())
+
+
+def write_run_manifest(path: Path, manifest: RunManifest) -> None:
+    write_json(path, manifest.to_dict())
+
+
+def write_detections(path: Path, detections: Iterable[Detection]) -> None:
+    write_jsonl(path, (detection.to_dict() for detection in detections))
+
+
+def write_tracks(path: Path, tracks: Iterable[TrackPoint]) -> None:
+    write_jsonl(path, (track.to_dict() for track in tracks))
+
+
+def write_metrics_summary(path: Path, summary: MetricsSummary) -> None:
+    write_json(path, summary.to_dict())
+
+
+def write_players_summary(path: Path, players: Iterable[PlayerSummary]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=PLAYER_SUMMARY_COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        for player in players:
+            writer.writerow(player.to_csv_row())
+
+
+def read_csv_dicts(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def initialize_summary_artifacts(paths: RunPaths) -> None:
+    """Create empty detection/track logs and an initialized metrics summary.
+
+    The files exist so later phases can replace their contents without changing
+    the run layout. Empty JSONL files contain no rows. The CSV contains only
+    the header. Metrics declare meter units and zero players.
+    """
+
+    write_detections(paths.detections, [])
+    write_tracks(paths.tracks, [])
+    write_metrics_summary(paths.metrics_summary, MetricsSummary())
+    write_players_summary(paths.players_summary, [])

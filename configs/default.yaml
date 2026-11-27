@@ -1,0 +1,27 @@
+# Default run configuration for football-ai.
+# Leave video_path null. Pass any broadcast video at runtime:
+#   football-ai run --video <video_path>
+# Do not commit a local match path, a clip, or model weights.
+
+input:
+  video_path: null
+  start_sec: 0.0
+  duration_sec: null
+
+output:
+  directory: outputs
+
+runtime:
+  # auto | cpu | cuda. Phase 1 records the budget and does not load a model.
+  # Defaults match an RTX 5060 Laptop with 8 GB VRAM: FP16 and an 8 GB ceiling.
+  device: auto
+  fp16: true
+  max_vram_gb: 8.0
+
+stages:
+  detect: true
+  track: true
+  jersey_ocr: true
+  calibrate: true
+  metrics: true
+  report: true

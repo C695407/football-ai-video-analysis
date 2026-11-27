@@ -1,0 +1,160 @@
+"""Configuration loading, defaults, and CLI overrides."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from football_ai.config import (
+    apply_cli_overrides,
+    default_config,
+    load_config,
+    resolve_config_path,
+    validate_config,
+)
+from football_ai.errors import ConfigError
+from tests.conftest import REPO_ROOT
+
+
+def test_builtin_defaults_match_hardware_budget():
+    config = default_config()
+    assert config.input.video_path is None
+    assert config.input.start_sec == 0.0
+    assert config.input.duration_sec is None
+    assert config.output.directory == Path("outputs")
+    assert config.runtime.device == "auto"
+    assert config.runtime.fp16 is True
+    assert config.runtime.max_vram_gb == 8.0
+    assert config.stages.detect is True
+    assert config.stages.track is True
+    assert config.stages.jersey_ocr is True
+    assert config.stages.calibrate is True
+    assert config.stages.metrics is True
+    assert config.stages.report is True
+
+
+def test_default_yaml_matches_builtin_defaults():
+    loaded = load_config(REPO_ROOT / "configs" / "default.yaml")
+    assert loaded == default_config()
+    text = (REPO_ROOT / "configs" / "default.yaml").read_text(encoding="utf-8")
+    assert "video_path: null" in text
+
+
+def test_partial_yaml_keeps_defaults_and_cli_overrides_video(tmp_path: Path):
+    path = tmp_path / "local.yaml"
+    path.write_text(
+        """
+input:
+  video_path: from-yaml.mp4
+  start_sec: 4
+  duration_sec: 9
+output:
+  directory: custom-out
+runtime:
+  device: cpu
+  fp16: false
+  max_vram_gb: 4
+stages:
+  detect: false
+  track: true
+""",
+        encoding="utf-8",
+    )
+    loaded = load_config(path)
+    assert loaded.input.video_path == Path("from-yaml.mp4")
+    assert loaded.input.start_sec == 4.0
+    assert loaded.input.duration_sec == 9.0
+    assert loaded.output.directory == Path("custom-out")
+    assert loaded.runtime.device == "cpu"
+    assert loaded.runtime.fp16 is False
+    assert loaded.runtime.max_vram_gb == 4.0
+    assert loaded.stages.detect is False
+    assert loaded.stages.track is True
+    assert loaded.stages.report is True
+
+    updated = apply_cli_overrides(
+        loaded,
+        video_path="other.mp4",
+        start_sec=0.5,
+        duration_sec=1,
+    )
+    assert updated.input.video_path == Path("other.mp4")
+    assert updated.input.start_sec == 0.5
+    assert updated.input.duration_sec == 1.0
+    assert updated.runtime == loaded.runtime
+    assert updated.output == loaded.output
+    validate_config(updated, require_video=True)
+
+
+def test_omitted_override_keeps_yaml_value(tmp_path: Path):
+    path = tmp_path / "local.yaml"
+    path.write_text(
+        "input:\n  video_path: kept.mp4\n  start_sec: 3\n  duration_sec: 5\n",
+        encoding="utf-8",
+    )
+    updated = apply_cli_overrides(load_config(path))
+    assert updated.input.video_path == Path("kept.mp4")
+    assert updated.input.start_sec == 3.0
+    assert updated.input.duration_sec == 5.0
+
+
+def test_unknown_keys_are_rejected(tmp_path: Path):
+    path = tmp_path / "bad.yaml"
+    path.write_text("video: somewhere.mp4\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unknown config key"):
+        load_config(path)
+
+
+def test_unknown_stage_key_is_rejected(tmp_path: Path):
+    path = tmp_path / "bad.yaml"
+    path.write_text("stages:\n  detect: true\n  ocr: true\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unknown stages key"):
+        load_config(path)
+
+
+def test_invalid_runtime_values(tmp_path: Path):
+    path = tmp_path / "bad.yaml"
+    path.write_text("runtime:\n  device: CUDA\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="runtime.device"):
+        load_config(path)
+
+    path.write_text("runtime:\n  fp16: 'true'\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="runtime.fp16"):
+        load_config(path)
+
+    path.write_text("runtime:\n  max_vram_gb: 0\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="max_vram_gb"):
+        load_config(path)
+
+
+def test_invalid_window(tmp_path: Path):
+    path = tmp_path / "bad.yaml"
+    path.write_text("input:\n  start_sec: -1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="start_sec"):
+        load_config(path)
+    path.write_text("input:\n  duration_sec: 0\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="duration_sec"):
+        load_config(path)
+    path.write_text("input:\n  video_path: ''\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="empty"):
+        load_config(path)
+
+
+def test_missing_config_file(tmp_path: Path):
+    with pytest.raises(ConfigError, match="not found"):
+        load_config(tmp_path / "missing.yaml")
+
+
+def test_require_video():
+    with pytest.raises(ConfigError, match="No input video"):
+        validate_config(default_config(), require_video=True)
+
+
+def test_resolve_config_path(tmp_path: Path):
+    assert resolve_config_path(None, cwd=REPO_ROOT) == REPO_ROOT / "configs" / "default.yaml"
+    assert resolve_config_path(None, cwd=tmp_path) is None
+    with pytest.raises(ConfigError, match="not found"):
+        resolve_config_path("missing.yaml", cwd=tmp_path)
+    explicit = resolve_config_path("configs/default.yaml", cwd=REPO_ROOT)
+    assert explicit == REPO_ROOT / "configs" / "default.yaml"

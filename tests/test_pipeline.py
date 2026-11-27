@@ -1,0 +1,169 @@
+"""Pipeline status, timings, and the run directory written by execute_run."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from football_ai.config import RunConfig, apply_cli_overrides
+from football_ai.errors import StageFailedError
+from football_ai.io import read_json
+from football_ai.pipeline import (
+    Pipeline,
+    StageOutcome,
+    default_stages,
+    execute_run,
+)
+from football_ai.schemas import (
+    STAGE_NAMES,
+    STATUS_FAILED,
+    STATUS_NOT_IMPLEMENTED,
+    STATUS_NOT_STARTED,
+    STATUS_SKIPPED,
+    STATUS_SUCCEEDED,
+)
+from tests.conftest import ffprobe_document, install_ffprobe_json
+
+
+class _SuccessStage:
+    name = "detect"
+
+    def is_enabled(self, config) -> bool:
+        return config.stages.detect
+
+    def run(self, context) -> StageOutcome:
+        return StageOutcome(status=STATUS_SUCCEEDED, message="recorded a placeholder hit")
+
+
+class _FailStage:
+    name = "detect"
+
+    def is_enabled(self, config) -> bool:
+        return True
+
+    def run(self, context) -> StageOutcome:
+        raise RuntimeError("detector exploded")
+
+
+class _ShouldNotRun:
+    name = "track"
+
+    def is_enabled(self, config) -> bool:
+        return True
+
+    def run(self, context) -> StageOutcome:
+        raise AssertionError("later stage should not start after a failure")
+
+
+def _config(video: Path, *, detect: bool = True) -> RunConfig:
+    config = apply_cli_overrides(RunConfig(), video_path=str(video))
+    if detect:
+        return config
+    return replace(config, stages=replace(config.stages, detect=False))
+
+
+def test_default_stages_follow_contract_order():
+    assert [stage.name for stage in default_stages()] == list(STAGE_NAMES)
+
+
+def test_execute_run_writes_manifest_and_initialized_artifacts(monkeypatch, tmp_path: Path):
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    run_dir = tmp_path / "run"
+    fixed = datetime(2026, 11, 27, 16, 20, 30, tzinfo=timezone.utc)
+    manifest = execute_run(
+        _config(video),
+        run_dir=run_dir,
+        config_path=None,
+        run_id="unit-run",
+        clock=lambda: fixed,
+    )
+    assert manifest.run_id == "unit-run"
+    assert manifest.output_dir == str(run_dir.resolve())
+    assert manifest.video_path == str(video.resolve())
+    assert manifest.window.effective_duration_sec == 10.0
+    assert [stage.name for stage in manifest.stages] == list(STAGE_NAMES)
+    assert {stage.status for stage in manifest.stages} == {STATUS_NOT_IMPLEMENTED}
+    assert all(stage.enabled for stage in manifest.stages)
+    assert all(stage.elapsed_sec is not None and stage.elapsed_sec >= 0 for stage in manifest.stages)
+    assert all(stage.started_at == "2026-11-27T16:20:30Z" for stage in manifest.stages)
+
+    on_disk = read_json(run_dir / "run_manifest.json")
+    assert on_disk["schema_version"] == 1
+    assert on_disk["football_ai_version"] == "0.1.0"
+    assert on_disk["runtime"] == {"device": "auto", "fp16": True, "max_vram_gb": 8.0}
+    assert on_disk["artifacts"]["detections"] == "detections.jsonl"
+    video_meta = json.loads((run_dir / "video_meta.json").read_text(encoding="utf-8"))
+    assert video_meta["width"] == 1920
+    assert video_meta["frame_count"] == 250
+    assert (run_dir / "detections.jsonl").read_text(encoding="utf-8") == ""
+    assert (run_dir / "tracks.jsonl").read_text(encoding="utf-8") == ""
+
+
+def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    manifest = execute_run(_config(video, detect=False), run_dir=tmp_path / "run", run_id="skip-run")
+    detect = manifest.stages[0]
+    assert detect.name == "detect"
+    assert detect.status == STATUS_SKIPPED
+    assert detect.enabled is False
+    assert detect.elapsed_sec == 0.0
+    assert manifest.stages[1].status == STATUS_NOT_IMPLEMENTED
+
+
+def test_successful_custom_stage_is_recorded(monkeypatch, tmp_path: Path):
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    manifest = execute_run(
+        _config(video),
+        run_dir=tmp_path / "run",
+        stages=[_SuccessStage()],
+        run_id="ok-run",
+    )
+    assert manifest.stages[0].status == STATUS_SUCCEEDED
+    assert manifest.stages[0].message == "recorded a placeholder hit"
+
+
+def test_failed_stage_stops_the_pipeline_and_still_writes_manifest(monkeypatch, tmp_path: Path):
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    run_dir = tmp_path / "run"
+    with pytest.raises(StageFailedError, match="detector exploded"):
+        execute_run(
+            _config(video),
+            run_dir=run_dir,
+            stages=[_FailStage(), _ShouldNotRun()],
+            run_id="bad-run",
+        )
+    payload = read_json(run_dir / "run_manifest.json")
+    assert payload["stages"][0]["status"] == STATUS_FAILED
+    assert payload["stages"][0]["message"] == "detector exploded"
+    assert payload["stages"][1]["status"] == STATUS_NOT_STARTED
+    assert payload["stages"][1]["elapsed_sec"] is None
+    assert (run_dir / "video_meta.json").is_file()
+
+
+def test_duplicate_stage_names_are_rejected():
+    with pytest.raises(ValueError, match="Duplicate"):
+        Pipeline([_SuccessStage(), _FailStage()])
+
+
+def test_window_is_clamped_to_video_duration(monkeypatch, tmp_path: Path):
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document(duration="10.0", nb_frames="250"))
+    config = apply_cli_overrides(RunConfig(), video_path=str(video), start_sec=8, duration_sec=5)
+    manifest = execute_run(config, run_dir=tmp_path / "run", run_id="window-run")
+    assert manifest.window.start_sec == 8
+    assert manifest.window.duration_sec == 5
+    assert manifest.window.effective_start_sec == 8
+    assert manifest.window.effective_duration_sec == pytest.approx(2.0)

@@ -26,6 +26,7 @@ ARTIFACT_FILENAMES: dict[str, str] = {
     "video_meta": "video_meta.json",
     "detections": "detections.jsonl",
     "tracks": "tracks.jsonl",
+    "identities": "identities.json",
     "metrics_summary": "metrics_summary.json",
     "players_summary": "players_summary.csv",
 }
@@ -40,6 +41,7 @@ class RunPaths:
     video_meta: Path
     detections: Path
     tracks: Path
+    identities: Path
     metrics_summary: Path
     players_summary: Path
 
@@ -51,6 +53,7 @@ class RunPaths:
             video_meta=root / ARTIFACT_FILENAMES["video_meta"],
             detections=root / ARTIFACT_FILENAMES["detections"],
             tracks=root / ARTIFACT_FILENAMES["tracks"],
+            identities=root / ARTIFACT_FILENAMES["identities"],
             metrics_summary=root / ARTIFACT_FILENAMES["metrics_summary"],
             players_summary=root / ARTIFACT_FILENAMES["players_summary"],
         )
@@ -83,6 +86,16 @@ def prepare_run_dir(root: str | Path) -> RunPaths:
 
 
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    _write_json_text(path, payload)
+
+
+def write_identities(path: Path, players: Iterable[Mapping[str, Any]]) -> None:
+    """Write ``identities.json`` as a JSON list of canonical players."""
+
+    _write_json_text(path, [dict(player) for player in players])
+
+
+def _write_json_text(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
     path.write_text(text, encoding="utf-8")
@@ -177,5 +190,6 @@ def initialize_summary_artifacts(paths: RunPaths) -> None:
 
     write_detections(paths.detections, [])
     write_tracks(paths.tracks, [])
+    write_identities(paths.identities, [])
     write_metrics_summary(paths.metrics_summary, MetricsSummary())
     write_players_summary(paths.players_summary, [])

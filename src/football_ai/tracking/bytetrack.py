@@ -172,12 +172,16 @@ class ByteTracker:
         track_high_thresh: float = 0.5,
         track_low_thresh: float = 0.1,
         new_track_thresh: float = 0.55,
+        ball_new_track_thresh: float = 0.25,
         match_thresh: float = 0.3,
         track_buffer: int = 30,
     ) -> None:
         self.track_high_thresh = float(track_high_thresh)
         self.track_low_thresh = float(track_low_thresh)
         self.new_track_thresh = float(new_track_thresh)
+        # Ball boxes on a broadcast are often below the player spawn threshold.
+        # They use this lower bar so a ball near 0.3 still starts a track.
+        self.ball_new_track_thresh = float(ball_new_track_thresh)
         self.match_thresh = float(match_thresh)
         self.track_buffer = int(track_buffer)
         self._tracks: list[_MotionTrack] = []
@@ -222,6 +226,10 @@ class ByteTracker:
         detections: list[TrackDetection],
     ) -> list[TrackHit]:
         pool = [track for track in self._tracks if track.group == group]
+        # Players spawn only from the high-confidence pass. The ball uses a
+        # lower spawn bar so a broadcast box around 0.3 is not discarded, but
+        # it still matches high boxes before low ones.
+        spawn_thresh = self.ball_new_track_thresh if group == "ball" else self.new_track_thresh
         high = [det for det in detections if det.confidence >= self.track_high_thresh]
         low = [
             det
@@ -239,7 +247,7 @@ class ByteTracker:
 
         remaining = [pool[index] for index in unmatched_tracks]
         remaining_boxes = [predicted[index] for index in unmatched_tracks]
-        low_matches, _still_open, _unused_low = _greedy_match(
+        low_matches, _still_open, unused_low = _greedy_match(
             remaining_boxes,
             [det.bbox_xyxy for det in low],
             self.match_thresh,
@@ -248,13 +256,19 @@ class ByteTracker:
             remaining[track_index].update(frame_idx, low[det_index])
 
         spawned: list[_MotionTrack] = []
-        for det_index in unmatched_high:
-            detection = high[det_index]
-            if detection.confidence < self.new_track_thresh:
-                continue
+
+        def spawn_from(detection: TrackDetection) -> None:
+            if detection.confidence < spawn_thresh:
+                return
             track = _MotionTrack(self._next_id, group, frame_idx, detection)
             self._next_id += 1
             spawned.append(track)
+
+        for det_index in unmatched_high:
+            spawn_from(high[det_index])
+        if group == "ball":
+            for det_index in unused_low:
+                spawn_from(low[det_index])
         self._tracks.extend(spawned)
 
         hits: list[TrackHit] = []

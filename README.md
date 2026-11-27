@@ -13,13 +13,12 @@
 - 球员热力图
 - 比赛数据分析报告
 
-## 当前状态（阶段 3：球员追踪、切镜头检测与跨镜头外观关联）
+## 当前状态（阶段 4：球衣号码识别、轨迹级多帧投票与球员身份关联）
 
-阶段 1 的输入探测和运行目录、阶段 2 的 **detect** 仍然是入口。阶段 3 实现 **track**：在一个镜头内做多目标追踪，检测转播切镜头，并用轻量外观把同一名球员在切镜头之后连成稳定的 `entity_id`。
+阶段 1 的输入探测和运行目录、阶段 2 的 **detect**、阶段 3 的 **track** 仍然是入口。阶段 4 实现 **jersey_ocr**：从球员躯干裁剪读号码，按轨迹和跨镜头身份做多帧投票，再写成稳定的 `player_key`。
 
 尚未实现，启用后仍记为 `not_implemented`：
 
-- 球衣号码识别
 - 球场标定（米制）
 - 跑动距离、速度与冲刺
 - 热力图与比赛报告
@@ -32,6 +31,7 @@
 - `football-ai run`：校验配置、探测视频、运行已启用的阶段，并写出统一的运行目录
 - `detect`：按批读取帧，用可替换的检测器输出球员 / 门将 / 裁判 / 足球框；默认后端是 Ultralytics
 - `track`：镜头内恒速追踪、切镜头检测、跨镜头球衣颜色关联，写出 `tracks.jsonl`
+- `jersey_ocr`：躯干裁剪、可替换的号码识别、多帧投票，写出 `identities.json`，并给 `tracks.jsonl` 里的球员补上 `jersey_number` 与 `player_key`
 - `extract_clip`：用 ffmpeg 剪切时间窗，不修改源视频
 
 ## 环境
@@ -40,6 +40,7 @@
 - ffmpeg 与 ffprobe 在 `PATH` 中。未安装时，探测和剪切会给出明确的安装提示
 - 基础运行依赖是 PyYAML 和 NumPy。测试额外需要 pytest
 - 真正跑检测、读视频帧或写标注预览时再安装可选的 `ml` 额外依赖（Ultralytics、PyTorch、OpenCV headless）。不装也能跑通单元测试、`probe`，以及只根据 `detections.jsonl` 做的追踪
+- 用 RapidOCR 读球衣号码时再安装可选的 `ocr` 额外依赖。不装也能跑通单元测试；把 `jersey_ocr.backend` 设为 `noop` 可以只写出身份、不读号码
 
 ```powershell
 python -m venv .venv
@@ -59,6 +60,18 @@ python3 -m venv .venv
 
 ```bash
 .venv/bin/pip install -e ".[ml]"
+```
+
+需要读球衣号码时（会安装 `rapidocr-onnxruntime`，首次真正识别才下载 ONNX 模型到本机缓存）：
+
+```bash
+.venv/bin/pip install -e ".[ocr]"
+```
+
+检测和号码一起装：
+
+```bash
+.venv/bin/pip install -e ".[all]"
 ```
 
 RTX 5060 8 GB 显存请使用带 CUDA 的 PyTorch 轮子，并保持配置里的 FP16。`runtime.device: auto` 在没有 CUDA 时会改用 CPU，并以 FP32 推理，不会假装自己在用半精度。显存不够时，把 `detection.batch_size` 或 `detection.imgsz` 调小。默认组合是 `yolo11s.pt`、`imgsz: 960`、`batch_size: 8`、FP16。
@@ -84,7 +97,7 @@ football-ai run --video <video_path> --save-annotated --device auto
 football-ai run --video <video_path> --device cpu --frame-stride 5 --max-frames 50
 ```
 
-`--model` 覆盖 `detection.model`。若 `detection.weights_dir`（默认 `weights/`）里已有同名文件，就用本地文件；否则把名字交给 Ultralytics 解析（官方 `yolo11s.pt` 可能在第一次运行时下载到本机缓存，不会写进 Git）。`--frame-stride` 是窗口内每隔多少帧检测一次，`--max-frames` 是最多处理多少帧。`--save-annotated` 在运行目录里额外写出 `annotated_detections.mp4` 和 `annotated_tracks.mp4`。`--device` 为 `auto`、`cpu` 或 `cuda`。
+`--model` 覆盖 `detection.model`。若 `detection.weights_dir`（默认 `weights/`）里已有同名文件，就用本地文件；否则把名字交给 Ultralytics 解析（官方 `yolo11s.pt` 可能在第一次运行时下载到本机缓存，不会写进 Git）。`--frame-stride` 是窗口内每隔多少帧检测一次，`--max-frames` 是最多处理多少帧。`--save-annotated` 在运行目录里额外写出 `annotated_detections.mp4`、`annotated_tracks.mp4` 和 `annotated_identities.mp4`。`--device` 为 `auto`、`cpu` 或 `cuda`。
 
 也可以不安装脚本，直接用模块入口：
 
@@ -98,7 +111,7 @@ python -m football_ai run --video <video_path>
 - `--output` 是这一次运行的目录。省略时使用 `outputs/<run_id>/`。
 - 省略 `--config` 时，如果当前目录有 `configs/default.yaml` 就加载它，否则使用与该文件相同的内置默认值。
 
-`detect` 和 `track` 完成后状态是 `succeeded`。号码、标定、指标和报告仍是 `not_implemented`。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect` 和 `stages.track` 设为 `false`。
+`detect`、`track` 和 `jersey_ocr` 完成后状态是 `succeeded`。标定、指标和报告仍是 `not_implemented`。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 或 `ocr` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。
 
 ## 运行目录
 
@@ -107,11 +120,13 @@ outputs/<run_id>/
 ├── run_manifest.json      # 配置、时间窗、各阶段状态与耗时
 ├── video_meta.json        # ffprobe 得到的视频元数据
 ├── detections.jsonl       # 每个处理过的帧一行检测结果
-├── tracks.jsonl           # 每个处理过的帧一行轨迹（含 shot_id 与 entity_id）
+├── tracks.jsonl           # 每个处理过的帧一行轨迹（含 shot_id、entity_id，球员另有号码与 player_key）
+├── identities.json        # 规范球员身份列表（jersey_ocr 写出）
 ├── metrics_summary.json   # 米 / 米每秒的指标摘要（指标阶段仍只初始化）
 ├── players_summary.csv    # 球员汇总表头（指标阶段没有数据行）
 ├── annotated_detections.mp4   # 仅当保存标注视频时出现
-└── annotated_tracks.mp4       # 仅当保存标注视频时出现
+├── annotated_tracks.mp4       # 仅当保存标注视频时出现
+└── annotated_identities.mp4   # 仅当保存标注视频时出现
 ```
 
 `detections.jsonl` 的每一行是一帧，框坐标是像素：
@@ -136,7 +151,27 @@ outputs/<run_id>/
 
 读不到视频帧时（例如单元测试里只有 `detections.jsonl`，或未安装 OpenCV），追踪仍会完成：没有切镜头，每条 `track_id` 保留自己的 `entity_id`。要画 `annotated_tracks.mp4` 就必须能读到帧，画面上标 `E<entity_id>/T<track_id>`、队伍颜色和 `shot_id`。
 
-`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成。
+`jersey_ocr` 只给 `player` 和 `goalkeeper` 读号码，忽略 `ball` 和 `referee`。躯干窗口是检测框高度的 `torso_y_start`–`torso_y_end`，左右各收进 `torso_x_margin`。超出画面或小于 `min_crop_width` × `min_crop_height` 的裁剪会被丢掉。每条 `track_id` 最多保留 `max_crops_per_track` 张，按面积 × 清晰度 × 检测置信度从高到低。短于 `upscale_min_height` 的裁剪会在送进识别器之前放大，放大不影响排序。
+
+识别器实现 `JerseyOCRBackend`，返回 `(number, confidence, raw_text)`。默认是 `rapidocr`；`noop` 始终返回空号码。`0`、三位数和互相矛盾的数字串都不会变成球衣号。一条轨迹或一个 `entity_id` 只有在支持票数达到 `min_votes`、且加权票占比达到 `min_vote_ratio` 时才写入 `jersey_number`，否则保持 `null`，不会编造号码。
+
+`player_key` 的形式：
+
+- `T0-#10`：`team_id` 为 0 且号码为 10
+- `T?-#10`：号码已接受，但队伍未知
+- `E12`：号码未接受，使用 `entity_id`
+
+`merge_same_team_jersey: true` 时，已知同一 `team_id`、同一高置信号码、且从未出现在同一帧里的 `entity_id` 合成一个 `player_key`。同一帧里同时可见的两名球员不会合并。读不到帧时不为任何人填号码，身份键退回 `E<entity_id>`。
+
+`identities.json` 是一个列表，每个规范球员一行：
+
+```json
+{"player_key": "T0-#10", "team_id": 0, "jersey_number": 10, "jersey_confidence": 0.9, "jersey_votes": 4, "entity_ids": [1, 5], "track_ids": [1, 8], "frames_seen": 40}
+```
+
+球员轨迹在原有字段之外增加 `jersey_number`（整数或 `null`）和 `player_key`。球和裁判的轨迹保持阶段 3 的字段，便于旧的读取代码继续工作。
+
+`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。jersey_ocr 阶段的 `metrics` 包含 `backend_used`、`tracks_evaluated`、`crops_evaluated`、`tracks_with_jersey`、`unique_players`、`merged_entities_count` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成。
 
 `outputs/` 已在 `.gitignore` 中。不要提交视频、权重或数据集。
 
@@ -168,7 +203,8 @@ outputs/<run_id>/
 | `detection.class_map` | 见配置文件 | COCO 的 `person`→`player`、`sports ball`→`ball`，以及自定义的 `player` / `goalkeeper` / `referee` / `ball` |
 | `tracking.track_high_thresh` | `0.5` | 第一阶段关联的高置信度 |
 | `tracking.track_low_thresh` | `0.1` | 低于此值的框丢弃；介于低和高之间的框只用于补关联 |
-| `tracking.new_track_thresh` | `0.55` | 未匹配的高置信度框至少要达到此值才新建轨迹 |
+| `tracking.new_track_thresh` | `0.55` | 未匹配的球员高置信度框至少要达到此值才新建轨迹 |
+| `tracking.ball_new_track_thresh` | `0.25` | 足球单独的新建阈值，避免 0.27–0.49 的转播球被球员阈值丢掉 |
 | `tracking.match_thresh` | `0.3` | 接受匹配所需的最小 IoU |
 | `tracking.track_buffer` | `30` | 遮挡后仍保留轨迹的源帧数 |
 | `tracking.shot_cut_enabled` | `true` | 用相邻帧直方图检测切镜头 |
@@ -179,7 +215,18 @@ outputs/<run_id>/
 | `tracking.team_clustering_enabled` | `true` | 按球衣颜色分成两队后再关联 |
 | `tracking.max_reid_gallery_per_track` | `5` | 每条轨迹保留的外观样本数 |
 | `tracking.save_annotated_video` | `false` | 为 true 时写出 `annotated_tracks.mp4` |
-| `stages.*` | `true` | `detect` 与 `track` 会运行；号码、标定、指标、报告仍是 `not_implemented` |
+| `jersey_ocr.backend` | `rapidocr` | `rapidocr` 或 `noop`。其他识别器实现 `JerseyOCRBackend` |
+| `jersey_ocr.torso_y_start` / `torso_y_end` / `torso_x_margin` | `0.12` / `0.58` / `0.12` | 躯干窗口在全身框中的比例 |
+| `jersey_ocr.min_crop_width` / `min_crop_height` | `14` / `20` | 小于此像素的躯干裁剪丢弃 |
+| `jersey_ocr.min_track_confidence` | `0.35` | 低于此检测置信度的轨迹不送去识别 |
+| `jersey_ocr.max_crops_per_track` | `12` | 每条轨迹最多保留的裁剪数 |
+| `jersey_ocr.upscale_min_height` | `64` | 更矮的裁剪在识别前被放大 |
+| `jersey_ocr.min_number` / `max_number` | `1` / `99` | 接受的球衣号码。`0` 和三位数会被拒绝 |
+| `jersey_ocr.min_ocr_confidence` | `0.45` | 单次识别低于此值不参与投票 |
+| `jersey_ocr.min_votes` / `min_vote_ratio` | `2` / `0.5` | 至少这么多票，且加权占比达到此值，才写入号码 |
+| `jersey_ocr.merge_same_team_jersey` | `true` | 同队同号合并；同一帧同时出现的两名球员除外 |
+| `jersey_ocr.save_annotated_video` | `false` | 为 true 时写出 `annotated_identities.mp4` |
+| `stages.*` | `true` | `detect`、`track` 与 `jersey_ocr` 会运行；标定、指标、报告仍是 `not_implemented` |
 
 ## 库接口
 
@@ -223,6 +270,7 @@ outputs/<run_id>/
 │   ├── io.py
 │   ├── detection/
 │   ├── tracking/
+│   ├── jersey/
 │   ├── pipeline.py
 │   ├── schemas.py
 │   └── video/
@@ -231,4 +279,4 @@ outputs/<run_id>/
 
 ## 许可证与范围
 
-实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。基础安装不依赖 PyTorch；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧。
+实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。基础安装不依赖 PyTorch 或 OCR 运行库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR。

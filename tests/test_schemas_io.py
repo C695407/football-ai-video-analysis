@@ -118,6 +118,7 @@ def test_initialized_artifacts_are_empty_and_typed(tmp_path: Path):
     initialize_summary_artifacts(paths)
     assert paths.detections.read_text(encoding="utf-8") == ""
     assert paths.tracks.read_text(encoding="utf-8") == ""
+    assert read_json(paths.identities) == []
     assert read_jsonl(paths.detections) == []
     metrics = read_json(paths.metrics_summary)
     assert metrics["schema_version"] == 1

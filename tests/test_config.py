@@ -45,6 +45,7 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.tracking.track_high_thresh == 0.5
     assert config.tracking.track_low_thresh == 0.1
     assert config.tracking.new_track_thresh == 0.55
+    assert config.tracking.ball_new_track_thresh == 0.25
     assert config.tracking.match_thresh == 0.3
     assert config.tracking.track_buffer == 30
     assert config.tracking.shot_cut_enabled is True
@@ -55,6 +56,22 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.tracking.team_clustering_enabled is True
     assert config.tracking.max_reid_gallery_per_track == 5
     assert config.tracking.save_annotated_video is False
+    assert config.jersey_ocr.backend == "rapidocr"
+    assert config.jersey_ocr.torso_y_start == 0.12
+    assert config.jersey_ocr.torso_y_end == 0.58
+    assert config.jersey_ocr.torso_x_margin == 0.12
+    assert config.jersey_ocr.min_crop_width == 14
+    assert config.jersey_ocr.min_crop_height == 20
+    assert config.jersey_ocr.min_track_confidence == 0.35
+    assert config.jersey_ocr.max_crops_per_track == 12
+    assert config.jersey_ocr.upscale_min_height == 64
+    assert config.jersey_ocr.min_number == 1
+    assert config.jersey_ocr.max_number == 99
+    assert config.jersey_ocr.min_ocr_confidence == 0.45
+    assert config.jersey_ocr.min_votes == 2
+    assert config.jersey_ocr.min_vote_ratio == 0.5
+    assert config.jersey_ocr.merge_same_team_jersey is True
+    assert config.jersey_ocr.save_annotated_video is False
     assert config.stages.detect is True
     assert config.stages.track is True
     assert config.stages.jersey_ocr is True
@@ -104,7 +121,10 @@ stages:
     assert loaded.detection.model == "yolo11s.pt"
     assert loaded.detection.class_map["sports ball"] == "ball"
     assert loaded.tracking.track_buffer == 30
+    assert loaded.tracking.ball_new_track_thresh == 0.25
     assert loaded.tracking.reid_similarity_thresh == 0.72
+    assert loaded.jersey_ocr.backend == "rapidocr"
+    assert loaded.jersey_ocr.min_votes == 2
 
     updated = apply_cli_overrides(
         loaded,
@@ -188,6 +208,7 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
     assert updated.detection.max_frames == 12
     assert updated.detection.save_annotated_video is True
     assert updated.tracking.save_annotated_video is True
+    assert updated.jersey_ocr.save_annotated_video is True
     assert updated.detection.imgsz == 960
     assert updated.detection.batch_size == 8
     assert updated.runtime.device == "cpu"
@@ -197,6 +218,7 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
     kept = apply_cli_overrides(updated, save_annotated=None, model=None, device=None)
     assert kept.detection.save_annotated_video is True
     assert kept.tracking.save_annotated_video is True
+    assert kept.jersey_ocr.save_annotated_video is True
     assert kept.detection.model == "yolo11n.pt"
     assert kept.runtime.device == "cpu"
 
@@ -234,6 +256,24 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
         load_config(path)
     path.write_text("tracking:\n  extra: 1\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="Unknown tracking key"):
+        load_config(path)
+    path.write_text("jersey_ocr:\n  backend: parseq\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="jersey_ocr.backend"):
+        load_config(path)
+    path.write_text("jersey_ocr:\n  torso_y_start: 0.8\n  torso_y_end: 0.2\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="torso_y_start"):
+        load_config(path)
+    path.write_text("jersey_ocr:\n  min_vote_ratio: 0\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="min_vote_ratio"):
+        load_config(path)
+    path.write_text("jersey_ocr:\n  extra: 1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unknown jersey_ocr key"):
+        load_config(path)
+    path.write_text(
+        "tracking:\n  ball_new_track_thresh: 0.05\n  track_low_thresh: 0.1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="ball_new_track_thresh"):
         load_config(path)
 
 

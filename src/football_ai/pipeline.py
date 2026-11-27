@@ -1,7 +1,8 @@
 """Run enabled stages and record status plus timing in the run manifest.
 
 The detect stage reads frames and writes ``detections.jsonl``. The track stage
-reads those detections and writes ``tracks.jsonl``. Jersey OCR, calibration,
+reads those detections and writes ``tracks.jsonl``. The jersey OCR stage reads
+tracks, votes shirt numbers, and writes ``identities.json``. Calibration,
 metrics, and the report stay ``not_implemented``. Disabled stages are
 ``skipped``. An unexpected exception is ``failed`` and stops later stages.
 """
@@ -119,11 +120,13 @@ def default_stages() -> list[Stage]:
     """Return the six contract stages in manifest order.
 
     ``detect`` is the player and ball detector. ``track`` associates those
-    boxes within a shot and links appearance across shot cuts. The other
-    stages stay placeholders until a later phase implements them.
+    boxes within a shot and links appearance across shot cuts. ``jersey_ocr``
+    reads shirt numbers and writes canonical player identities. Calibration,
+    metrics, and the report stay placeholders.
     """
 
     from football_ai.detection.stage import DetectStage
+    from football_ai.jersey.stage import JerseyOCRStage
     from football_ai.tracking.stage import TrackStage
 
     stages: list[Stage] = []
@@ -132,6 +135,8 @@ def default_stages() -> list[Stage]:
             stages.append(DetectStage())
         elif name == "track":
             stages.append(TrackStage())
+        elif name == "jersey_ocr":
+            stages.append(JerseyOCRStage())
         else:
             stages.append(PlaceholderStage(name))
     return stages

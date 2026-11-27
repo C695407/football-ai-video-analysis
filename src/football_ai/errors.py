@@ -51,6 +51,14 @@ class TrackingError(FootballAIError):
     """Tracking could not read detections, frames, or write tracks."""
 
 
+class JerseyOCRError(FootballAIError):
+    """Jersey OCR could not read tracks, frames, or write identities."""
+
+
+class MissingOCRDependencyError(JerseyOCRError):
+    """The optional OCR package required to read jersey digits is not installed."""
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

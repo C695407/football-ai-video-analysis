@@ -8,10 +8,12 @@ version = "0.1.0"
 description = "AI analysis system for broadcast football match videos"
 readme = "README.md"
 requires-python = ">=3.11"
-# The base install stays free of PyTorch, Ultralytics, and OpenCV so unit tests
-# run without a GPU. NumPy is used by tracking and the color features.
+# The base install stays free of PyTorch, Ultralytics, OpenCV, and OCR runtimes
+# so unit tests run without a GPU or a model download. NumPy is used by
+# tracking, color features, and torso-crop ranking.
 # Video probing still uses ffprobe/ffmpeg on PATH.
 # Detection imports torch, ultralytics, and cv2 only when the ml extra is installed.
+# Jersey OCR imports rapidocr_onnxruntime only when the ocr extra is installed.
 dependencies = [
     "PyYAML>=6.0",
     "numpy>=1.24",
@@ -23,6 +25,15 @@ ml = [
     "ultralytics>=8.3.0",
     "torch>=2.2.0",
     "opencv-python-headless>=4.9.0",
+]
+ocr = [
+    "rapidocr-onnxruntime>=1.3.0",
+]
+all = [
+    "ultralytics>=8.3.0",
+    "torch>=2.2.0",
+    "opencv-python-headless>=4.9.0",
+    "rapidocr-onnxruntime>=1.3.0",
 ]
 
 [project.scripts]

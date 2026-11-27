@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -185,15 +186,26 @@ def test_directory_is_rejected(tmp_path: Path):
         probe_video(tmp_path)
 
 
-def test_unreadable_permissions(tmp_path: Path):
+def test_unreadable_permissions(monkeypatch, tmp_path: Path):
+    """A PermissionError while opening the file is reported as unreadable.
+
+    ``chmod(0)`` does not remove read access on Windows NTFS, so the test
+    forces ``Path.open`` to raise instead of relying on mode bits.
+    """
+
     video = tmp_path / "locked.mp4"
     video.write_bytes(b"secret")
-    video.chmod(0)
-    try:
-        with pytest.raises(VideoUnreadableError, match="not readable"):
-            probe_video(video)
-    finally:
-        video.chmod(0o644)
+    real_open = Path.open
+    target = video.resolve()
+
+    def denied(self, *args, **kwargs):
+        if Path(self).resolve() == target:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", denied)
+    with pytest.raises(VideoUnreadableError, match="not readable"):
+        probe_video(video)
 
 
 def test_ffprobe_missing(monkeypatch, tmp_path: Path):
@@ -262,6 +274,58 @@ def test_run_command_does_not_use_a_shell(monkeypatch):
     assert isinstance(seen["command"], list)
     assert seen["kwargs"].get("shell", False) is False
     assert seen["kwargs"]["stdin"] is subprocess.DEVNULL
+    assert seen["kwargs"]["encoding"] == "utf-8"
+    assert seen["kwargs"]["errors"] == "replace"
+
+
+def test_probe_non_ascii_filename(monkeypatch, tmp_path: Path):
+    video = tmp_path / "中文比赛.mp4"
+    video.write_bytes(b"abc")
+    calls = install_ffprobe_json(monkeypatch, ffprobe_document())
+    metadata = probe_video(video)
+    assert calls == [ffprobe_command(video.resolve())]
+    assert metadata.path == video.resolve()
+    assert metadata.path.name == "中文比赛.mp4"
+
+
+def test_probe_missing_stdout_is_unreadable(monkeypatch, tmp_path: Path):
+    video = tmp_path / "中文比赛.mp4"
+    video.write_bytes(b"abc")
+
+    def no_stdout(command, timeout):
+        return subprocess.CompletedProcess(command, 0, stdout=None, stderr=None)
+
+    install_command_stub(monkeypatch, no_stdout)
+    with pytest.raises(VideoUnreadableError, match="no JSON"):
+        probe_video(video)
+
+
+def test_run_command_decodes_utf8_json_with_chinese_filename(monkeypatch):
+    """ffprobe JSON is UTF-8 even when the process locale is cp936.
+
+    The child writes raw UTF-8 bytes. Decoding them with the Windows ANSI
+    code page fails. On Windows that error is swallowed in the reader thread
+    and stdout stays None. ``run_command`` must decode as UTF-8 instead.
+    ``subprocess._text_encoding`` is forced to gbk so this fails on UTF-8
+    machines too if the explicit encoding is removed.
+    """
+
+    monkeypatch.setattr("subprocess._text_encoding", lambda: "gbk")
+    payload = json.dumps({"filename": "中文比赛.mp4"}, ensure_ascii=False)
+    script = "import sys; sys.stdout.buffer.write(" + repr(payload.encode("utf-8")) + ")"
+    completed = run_command([sys.executable, "-c", script], timeout=30)
+    assert completed.returncode == 0
+    assert isinstance(completed.stdout, str)
+    assert json.loads(completed.stdout)["filename"] == "中文比赛.mp4"
+
+
+def test_run_command_replaces_invalid_utf8_instead_of_failing(monkeypatch):
+    monkeypatch.setattr("subprocess._text_encoding", lambda: "gbk")
+    script = "import sys; sys.stdout.buffer.write(b'\\xff\\xfe')"
+    completed = run_command([sys.executable, "-c", script], timeout=30)
+    assert completed.returncode == 0
+    assert isinstance(completed.stdout, str)
+    assert "\ufffd" in completed.stdout
 
 
 def test_metadata_json_roundtrip_keys(tmp_path: Path):

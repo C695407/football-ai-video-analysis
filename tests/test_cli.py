@@ -34,6 +34,30 @@ def test_probe_text_and_json(monkeypatch, tmp_path: Path, capsys: pytest.Capture
     assert payload["has_audio"] is False
 
 
+def test_probe_and_run_accept_non_ascii_filename(
+    monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    video = tmp_path / "中文比赛.mp4"
+    video.write_bytes(b"abc")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    output = tmp_path / "run"
+
+    with pytest.raises(SystemExit) as caught:
+        main(["probe", str(video), "--json"])
+    assert caught.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["path"] == str(video.resolve())
+    assert payload["path"].endswith("中文比赛.mp4")
+
+    with pytest.raises(SystemExit) as caught:
+        main(["run", "--video", str(video), "--output", str(output)])
+    assert caught.value.code == 0
+    manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["video_path"] == str(video.resolve())
+    video_meta = json.loads((output / "video_meta.json").read_text(encoding="utf-8"))
+    assert video_meta["path"].endswith("中文比赛.mp4")
+
+
 def test_probe_missing_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     missing = tmp_path / "no-such-video.mp4"
     with pytest.raises(SystemExit) as caught:

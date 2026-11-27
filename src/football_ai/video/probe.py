@@ -91,24 +91,43 @@ def probe_video(path: str | Path, *, timeout: float = PROBE_TIMEOUT_SEC) -> Vide
             f"ffprobe could not read {absolute}: {detail}. "
             "Confirm the file is a valid video container (for example MP4, MOV, MKV, AVI, or TS)."
         )
-    try:
-        payload = json.loads(completed.stdout)
-    except json.JSONDecodeError as exc:
-        raise VideoUnreadableError(
-            f"ffprobe returned invalid JSON for {absolute}. "
-            "Re-run `ffprobe -print_format json -show_format -show_streams` on the file "
-            "and confirm FFmpeg is installed correctly."
-        ) from exc
-    if not isinstance(payload, dict):
-        raise VideoUnreadableError(
-            f"ffprobe JSON for {absolute} was not an object. "
-            "Confirm FFmpeg is installed and the file is a media container."
-        )
+    payload = _load_ffprobe_json(absolute, completed.stdout)
     return video_metadata_from_ffprobe(
         absolute,
         payload,
         file_size_bytes=absolute.stat().st_size,
     )
+
+
+def _load_ffprobe_json(path: Path, stdout: object) -> dict[str, object]:
+    """Parse ffprobe's JSON document, including a missing stdout buffer.
+
+    On Windows cp936, a failed GBK decode can leave ``stdout`` as ``None``
+    even when ffprobe exits 0. That must be a :class:`VideoUnreadableError`,
+    not ``TypeError`` from ``json.loads``.
+    """
+
+    if not isinstance(stdout, str) or not stdout.strip():
+        raise VideoUnreadableError(
+            f"ffprobe returned no JSON for {path}. "
+            "The output was empty or could not be decoded as UTF-8. "
+            "Confirm FFmpeg is installed and the file is a media container "
+            "(for example MP4, MOV, MKV, AVI, or TS)."
+        )
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise VideoUnreadableError(
+            f"ffprobe returned invalid JSON for {path}. "
+            "Re-run `ffprobe -print_format json -show_format -show_streams` on the file "
+            "and confirm FFmpeg is installed correctly."
+        ) from exc
+    if not isinstance(payload, dict):
+        raise VideoUnreadableError(
+            f"ffprobe JSON for {path} was not an object. "
+            "Confirm FFmpeg is installed and the file is a media container."
+        )
+    return payload
 
 
 def ffprobe_command(path: Path) -> list[str]:

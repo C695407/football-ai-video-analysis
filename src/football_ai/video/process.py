@@ -14,6 +14,12 @@ Completed = subprocess.CompletedProcess[str]
 def run_command(command: Sequence[str], timeout: float) -> Completed:
     """Run ``command`` and capture text output.
 
+    stdout and stderr are decoded as UTF-8. ffprobe and ffmpeg write UTF-8
+    (including non-ASCII filenames inside JSON) even when the Windows locale
+    is cp936. ``text=True`` without ``encoding`` would use that locale, and a
+    GBK decode error on Windows is swallowed inside the reader thread, leaving
+    ``stdout`` as ``None`` after a successful exit.
+
     ``FileNotFoundError`` and ``PermissionError`` mean the executable itself
     could not be started. ``subprocess.TimeoutExpired`` means it ran too long.
     """
@@ -23,6 +29,8 @@ def run_command(command: Sequence[str], timeout: float) -> Completed:
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         stdin=subprocess.DEVNULL,
     )
@@ -45,6 +53,11 @@ def invoke(
         raise missing_exc(missing_message) from exc
     except PermissionError as exc:
         raise missing_exc(missing_message) from exc
+    except UnicodeError as exc:
+        raise failed_exc(
+            "Could not decode ffmpeg/ffprobe output as UTF-8 "
+            f"({exc}). Confirm FFmpeg is installed and the path is readable."
+        ) from exc
     except subprocess.TimeoutExpired as exc:
         raise failed_exc(timeout_message) from exc
     return completed

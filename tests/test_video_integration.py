@@ -170,6 +170,17 @@ def test_module_entrypoint_probes_synthetic_video(tmp_path: Path):
     assert payload["path"] == str(video.resolve())
 
 
+def test_real_ffprobe_accepts_chinese_filename(tmp_path: Path):
+    video = tmp_path / "中文比赛.mp4"
+    _synthesize(video)
+    metadata = probe_video(video)
+    assert metadata.path == video.resolve()
+    assert metadata.path.name == "中文比赛.mp4"
+    assert metadata.width == 320
+    assert metadata.height == 240
+    assert metadata.file_size_bytes == video.stat().st_size
+
+
 def test_real_ffprobe_rejects_an_empty_file(tmp_path: Path):
     empty = tmp_path / "empty.mp4"
     empty.write_bytes(b"")

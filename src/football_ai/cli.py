@@ -27,7 +27,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Probe a broadcast football video and run match analysis. "
             "Pass any MP4, MOV, MKV, AVI, or TS path at runtime. "
             "The detect stage loads a model only when stages.detect is true and the ml extra is installed. "
-            "The track stage associates detections within a shot and across camera cuts."
+            "The track stage associates detections within a shot and across camera cuts. "
+            "The jersey OCR stage votes shirt numbers when the ocr extra is installed."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -109,8 +110,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=None,
         help=(
-            "Write annotated_detections.mp4 and annotated_tracks.mp4 into the run directory. "
-            "Overrides detection.save_annotated_video and tracking.save_annotated_video when passed."
+            "Write annotated_detections.mp4, annotated_tracks.mp4, and "
+            "annotated_identities.mp4 into the run directory. Overrides "
+            "detection.save_annotated_video, tracking.save_annotated_video, and "
+            "jersey_ocr.save_annotated_video when passed."
         ),
     )
     run.add_argument(
@@ -212,10 +215,23 @@ def format_run_summary(manifest: RunManifest) -> str:
                 f"entities={metrics.get('unique_entity_ids')} "
                 f"shot_cuts={metrics.get('shot_cuts_detected')}"
             )
+        elif stage.name == "jersey_ocr" and "tracks_evaluated" in metrics:
+            lines.append(
+                "    "
+                f"tracks={metrics.get('tracks_evaluated')} "
+                f"crops={metrics.get('crops_evaluated')} "
+                f"with_jersey={metrics.get('tracks_with_jersey')} "
+                f"players={metrics.get('unique_players')} "
+                f"merged={metrics.get('merged_entities_count')} "
+                f"backend={metrics.get('backend_used')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
     lines.append("note: detect status succeeded means player and ball detection completed.")
     lines.append(
         "note: track status succeeded means within-shot tracking and cross-shot association completed."
+    )
+    lines.append(
+        "note: jersey_ocr status succeeded means shirt numbers were voted and identities.json was written."
     )
     return "\n".join(lines)
 

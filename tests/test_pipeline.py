@@ -126,7 +126,19 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert track.metrics["unique_track_ids"] == 0
     assert track.metrics["unique_entity_ids"] == 0
     assert track.metrics["shot_cuts_detected"] == 0
-    assert manifest.stages[2].status == STATUS_NOT_IMPLEMENTED
+    jersey = manifest.stages[2]
+    assert jersey.name == "jersey_ocr"
+    assert jersey.status == STATUS_SUCCEEDED
+    assert jersey.metrics is not None
+    assert jersey.metrics["tracks_evaluated"] == 0
+    assert jersey.metrics["crops_evaluated"] == 0
+    assert jersey.metrics["tracks_with_jersey"] == 0
+    assert jersey.metrics["unique_players"] == 0
+    assert jersey.metrics["merged_entities_count"] == 0
+    assert jersey.metrics["backend_used"] == "rapidocr"
+    assert jersey.metrics["elapsed_sec"] == jersey.elapsed_sec
+    assert manifest.stages[3].name == "calibrate"
+    assert manifest.stages[3].status == STATUS_NOT_IMPLEMENTED
 
 
 def test_successful_custom_stage_is_recorded(monkeypatch, tmp_path: Path):

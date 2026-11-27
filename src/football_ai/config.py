@@ -17,6 +17,9 @@ from football_ai.schemas import STAGE_NAMES
 
 DEVICES: frozenset[str] = frozenset({"auto", "cpu", "cuda"})
 DETECTION_BACKENDS: frozenset[str] = frozenset({"ultralytics"})
+# ``rapidocr`` is the optional ONNX reader. ``noop`` returns no digits so a run
+# can still write identities. Another recognizer implements JerseyOCRBackend.
+JERSEY_BACKENDS: frozenset[str] = frozenset({"rapidocr", "noop"})
 
 # COCO names used by official YOLO checkpoints, plus the classes a custom
 # football model is expected to emit. Values are the labels written to
@@ -30,7 +33,9 @@ DEFAULT_CLASS_MAP: dict[str, str] = {
     "ball": "ball",
 }
 
-_TOP_LEVEL_KEYS = frozenset({"input", "output", "runtime", "stages", "detection", "tracking"})
+_TOP_LEVEL_KEYS = frozenset(
+    {"input", "output", "runtime", "stages", "detection", "tracking", "jersey_ocr"}
+)
 _INPUT_KEYS = frozenset({"video_path", "start_sec", "duration_sec"})
 _OUTPUT_KEYS = frozenset({"directory"})
 _RUNTIME_KEYS = frozenset({"device", "fp16", "max_vram_gb"})
@@ -55,6 +60,7 @@ _TRACKING_KEYS = frozenset(
         "track_high_thresh",
         "track_low_thresh",
         "new_track_thresh",
+        "ball_new_track_thresh",
         "match_thresh",
         "track_buffer",
         "shot_cut_enabled",
@@ -64,6 +70,26 @@ _TRACKING_KEYS = frozenset(
         "reid_similarity_thresh",
         "team_clustering_enabled",
         "max_reid_gallery_per_track",
+        "save_annotated_video",
+    }
+)
+_JERSEY_KEYS = frozenset(
+    {
+        "backend",
+        "torso_y_start",
+        "torso_y_end",
+        "torso_x_margin",
+        "min_crop_width",
+        "min_crop_height",
+        "min_track_confidence",
+        "max_crops_per_track",
+        "upscale_min_height",
+        "min_number",
+        "max_number",
+        "min_ocr_confidence",
+        "min_votes",
+        "min_vote_ratio",
+        "merge_same_team_jersey",
         "save_annotated_video",
     }
 )
@@ -135,6 +161,9 @@ class TrackingConfig:
     track_high_thresh: float = 0.5
     track_low_thresh: float = 0.1
     new_track_thresh: float = 0.55
+    # Broadcast ball boxes often land around 0.27–0.49. They must not use the
+    # player spawn threshold, or a visible ball never starts a track.
+    ball_new_track_thresh: float = 0.25
     match_thresh: float = 0.3
     track_buffer: int = 30
     shot_cut_enabled: bool = True
@@ -144,6 +173,34 @@ class TrackingConfig:
     reid_similarity_thresh: float = 0.72
     team_clustering_enabled: bool = True
     max_reid_gallery_per_track: int = 5
+    save_annotated_video: bool = False
+
+
+@dataclass(frozen=True)
+class JerseyOCRConfig:
+    """Torso crops, digit reading, multi-frame voting, and identity merge.
+
+    Nothing here names a video, a club, or a match. ``backend: rapidocr`` reads
+    digits only when the optional OCR extra is installed. ``noop`` writes
+    identities with a null jersey number. A later PARSeq (or other) reader
+    plugs in behind ``JerseyOCRBackend`` without changing this mapping.
+    """
+
+    backend: str = "rapidocr"
+    torso_y_start: float = 0.12
+    torso_y_end: float = 0.58
+    torso_x_margin: float = 0.12
+    min_crop_width: int = 14
+    min_crop_height: int = 20
+    min_track_confidence: float = 0.35
+    max_crops_per_track: int = 12
+    upscale_min_height: int = 64
+    min_number: int = 1
+    max_number: int = 99
+    min_ocr_confidence: float = 0.45
+    min_votes: int = 2
+    min_vote_ratio: float = 0.5
+    merge_same_team_jersey: bool = True
     save_annotated_video: bool = False
 
 
@@ -174,6 +231,7 @@ class RunConfig:
     stages: StageToggles = field(default_factory=StageToggles)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
+    jersey_ocr: JerseyOCRConfig = field(default_factory=JerseyOCRConfig)
 
 
 def default_config() -> RunConfig:
@@ -229,6 +287,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     stage_data = _section(data, "stages", _STAGE_KEYS)
     detection_data = _section(data, "detection", _DETECTION_KEYS)
     tracking_data = _section(data, "tracking", _TRACKING_KEYS)
+    jersey_data = _section(data, "jersey_ocr", _JERSEY_KEYS)
 
     input_config = base.input
     if "video_path" in input_data:
@@ -272,6 +331,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     stages = StageToggles(**stage_values)
     detection_config = _detection_from_section(base.detection, detection_data)
     tracking_config = _tracking_from_section(base.tracking, tracking_data)
+    jersey_config = _jersey_from_section(base.jersey_ocr, jersey_data)
     return RunConfig(
         input=input_config,
         output=output_config,
@@ -279,6 +339,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
         stages=stages,
         detection=detection_config,
         tracking=tracking_config,
+        jersey_ocr=jersey_config,
     )
 
 
@@ -329,17 +390,20 @@ def apply_cli_overrides(
             max_frames=_as_positive_int(max_frames, "--max-frames"),
         )
     tracking_config = config.tracking
+    jersey_config = config.jersey_ocr
     if save_annotated is not None:
         if not isinstance(save_annotated, bool):
             raise ConfigError(f"--save-annotated must be a boolean, got {save_annotated!r}.")
         detection_config = replace(detection_config, save_annotated_video=save_annotated)
         tracking_config = replace(tracking_config, save_annotated_video=save_annotated)
+        jersey_config = replace(jersey_config, save_annotated_video=save_annotated)
     return replace(
         config,
         input=input_config,
         runtime=runtime_config,
         detection=detection_config,
         tracking=tracking_config,
+        jersey_ocr=jersey_config,
     )
 
 
@@ -383,6 +447,7 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
         raise ConfigError("output.directory must not be empty.")
     _validate_detection(config.detection)
     _validate_tracking(config.tracking)
+    _validate_jersey(config.jersey_ocr)
 
 
 def resolve_config_path(explicit: str | None, *, cwd: Path | None = None) -> Path | None:
@@ -547,6 +612,14 @@ def _tracking_from_section(base: TrackingConfig, data: dict[str, object]) -> Tra
             config,
             new_track_thresh=_as_unit_interval(data["new_track_thresh"], "tracking.new_track_thresh"),
         )
+    if "ball_new_track_thresh" in data:
+        config = replace(
+            config,
+            ball_new_track_thresh=_as_unit_interval(
+                data["ball_new_track_thresh"],
+                "tracking.ball_new_track_thresh",
+            ),
+        )
     if "match_thresh" in data:
         config = replace(
             config,
@@ -616,6 +689,7 @@ def _validate_tracking(tracking: TrackingConfig) -> None:
     _as_unit_interval(tracking.track_high_thresh, "tracking.track_high_thresh")
     _as_unit_interval(tracking.track_low_thresh, "tracking.track_low_thresh")
     _as_unit_interval(tracking.new_track_thresh, "tracking.new_track_thresh")
+    ball_new = _as_unit_interval(tracking.ball_new_track_thresh, "tracking.ball_new_track_thresh")
     match_thresh = _as_unit_interval(tracking.match_thresh, "tracking.match_thresh")
     if match_thresh <= 0:
         raise ConfigError(
@@ -626,6 +700,12 @@ def _validate_tracking(tracking: TrackingConfig) -> None:
         raise ConfigError(
             "tracking.track_low_thresh must be <= tracking.track_high_thresh, "
             f"got low={tracking.track_low_thresh} and high={tracking.track_high_thresh}."
+        )
+    if ball_new < tracking.track_low_thresh:
+        raise ConfigError(
+            "tracking.ball_new_track_thresh must be >= tracking.track_low_thresh, "
+            f"got ball={tracking.ball_new_track_thresh} and low={tracking.track_low_thresh}. "
+            "Boxes below track_low_thresh are dropped before a ball track can start."
         )
     _as_non_negative_int(tracking.track_buffer, "tracking.track_buffer")
     if not isinstance(tracking.shot_cut_enabled, bool):
@@ -647,6 +727,163 @@ def _validate_tracking(tracking: TrackingConfig) -> None:
         raise ConfigError(
             "tracking.save_annotated_video must be a boolean, "
             f"got {tracking.save_annotated_video!r}."
+        )
+
+
+def _jersey_from_section(base: JerseyOCRConfig, data: dict[str, object]) -> JerseyOCRConfig:
+    config = base
+    if "backend" in data:
+        config = replace(config, backend=_as_nonempty_string(data["backend"], "jersey_ocr.backend"))
+    if "torso_y_start" in data:
+        config = replace(
+            config,
+            torso_y_start=_as_unit_interval(data["torso_y_start"], "jersey_ocr.torso_y_start"),
+        )
+    if "torso_y_end" in data:
+        config = replace(
+            config,
+            torso_y_end=_as_unit_interval(data["torso_y_end"], "jersey_ocr.torso_y_end"),
+        )
+    if "torso_x_margin" in data:
+        config = replace(
+            config,
+            torso_x_margin=_as_unit_interval(data["torso_x_margin"], "jersey_ocr.torso_x_margin"),
+        )
+    if "min_crop_width" in data:
+        config = replace(
+            config,
+            min_crop_width=_as_positive_int(data["min_crop_width"], "jersey_ocr.min_crop_width"),
+        )
+    if "min_crop_height" in data:
+        config = replace(
+            config,
+            min_crop_height=_as_positive_int(data["min_crop_height"], "jersey_ocr.min_crop_height"),
+        )
+    if "min_track_confidence" in data:
+        config = replace(
+            config,
+            min_track_confidence=_as_unit_interval(
+                data["min_track_confidence"],
+                "jersey_ocr.min_track_confidence",
+            ),
+        )
+    if "max_crops_per_track" in data:
+        config = replace(
+            config,
+            max_crops_per_track=_as_positive_int(
+                data["max_crops_per_track"],
+                "jersey_ocr.max_crops_per_track",
+            ),
+        )
+    if "upscale_min_height" in data:
+        config = replace(
+            config,
+            upscale_min_height=_as_positive_int(
+                data["upscale_min_height"],
+                "jersey_ocr.upscale_min_height",
+            ),
+        )
+    if "min_number" in data:
+        config = replace(
+            config,
+            min_number=_as_non_negative_int(data["min_number"], "jersey_ocr.min_number"),
+        )
+    if "max_number" in data:
+        config = replace(
+            config,
+            max_number=_as_non_negative_int(data["max_number"], "jersey_ocr.max_number"),
+        )
+    if "min_ocr_confidence" in data:
+        config = replace(
+            config,
+            min_ocr_confidence=_as_unit_interval(
+                data["min_ocr_confidence"],
+                "jersey_ocr.min_ocr_confidence",
+            ),
+        )
+    if "min_votes" in data:
+        config = replace(config, min_votes=_as_positive_int(data["min_votes"], "jersey_ocr.min_votes"))
+    if "min_vote_ratio" in data:
+        config = replace(
+            config,
+            min_vote_ratio=_as_unit_interval(data["min_vote_ratio"], "jersey_ocr.min_vote_ratio"),
+        )
+    if "merge_same_team_jersey" in data:
+        config = replace(
+            config,
+            merge_same_team_jersey=_as_bool(
+                data["merge_same_team_jersey"],
+                "jersey_ocr.merge_same_team_jersey",
+            ),
+        )
+    if "save_annotated_video" in data:
+        config = replace(
+            config,
+            save_annotated_video=_as_bool(
+                data["save_annotated_video"],
+                "jersey_ocr.save_annotated_video",
+            ),
+        )
+    return config
+
+
+def _validate_jersey(jersey: JerseyOCRConfig) -> None:
+    if jersey.backend not in JERSEY_BACKENDS:
+        allowed = ", ".join(sorted(JERSEY_BACKENDS))
+        raise ConfigError(
+            f"jersey_ocr.backend must be one of {allowed}, got {jersey.backend!r}. "
+            "rapidocr reads digits when the ocr extra is installed. "
+            "noop writes identities without reading a number. "
+            "Another recognizer can implement JerseyOCRBackend later."
+        )
+    y_start = _as_unit_interval(jersey.torso_y_start, "jersey_ocr.torso_y_start")
+    y_end = _as_unit_interval(jersey.torso_y_end, "jersey_ocr.torso_y_end")
+    if y_start >= y_end:
+        raise ConfigError(
+            "jersey_ocr.torso_y_start must be < jersey_ocr.torso_y_end, "
+            f"got start={jersey.torso_y_start} and end={jersey.torso_y_end}."
+        )
+    margin = _as_unit_interval(jersey.torso_x_margin, "jersey_ocr.torso_x_margin")
+    if margin >= 0.5:
+        raise ConfigError(
+            "jersey_ocr.torso_x_margin must be < 0.5 so the torso crop keeps a positive width, "
+            f"got {jersey.torso_x_margin}."
+        )
+    _as_positive_int(jersey.min_crop_width, "jersey_ocr.min_crop_width")
+    _as_positive_int(jersey.min_crop_height, "jersey_ocr.min_crop_height")
+    _as_unit_interval(jersey.min_track_confidence, "jersey_ocr.min_track_confidence")
+    _as_positive_int(jersey.max_crops_per_track, "jersey_ocr.max_crops_per_track")
+    _as_positive_int(jersey.upscale_min_height, "jersey_ocr.upscale_min_height")
+    min_number = _as_non_negative_int(jersey.min_number, "jersey_ocr.min_number")
+    max_number = _as_non_negative_int(jersey.max_number, "jersey_ocr.max_number")
+    if min_number > max_number:
+        raise ConfigError(
+            "jersey_ocr.min_number must be <= jersey_ocr.max_number, "
+            f"got min={jersey.min_number} and max={jersey.max_number}."
+        )
+    if max_number > 99:
+        raise ConfigError(
+            "jersey_ocr.max_number must be <= 99, "
+            f"got {jersey.max_number}. A jersey number is one or two digits."
+        )
+    _as_unit_interval(jersey.min_ocr_confidence, "jersey_ocr.min_ocr_confidence")
+    _as_positive_int(jersey.min_votes, "jersey_ocr.min_votes")
+    ratio = _as_unit_interval(jersey.min_vote_ratio, "jersey_ocr.min_vote_ratio")
+    if ratio <= 0:
+        raise ConfigError(
+            "jersey_ocr.min_vote_ratio must be > 0 and <= 1, "
+            f"got {jersey.min_vote_ratio}. "
+            "A ratio of 0 would accept a number that did not win the vote."
+        )
+    if not isinstance(jersey.merge_same_team_jersey, bool):
+        raise ConfigError(
+            "jersey_ocr.merge_same_team_jersey must be a boolean, "
+            f"got {jersey.merge_same_team_jersey!r}."
+        )
+    if not isinstance(jersey.save_annotated_video, bool):
+        raise ConfigError(
+            "jersey_ocr.save_annotated_video must be a boolean, "
+            f"got {jersey.save_annotated_video!r}."
         )
 
 

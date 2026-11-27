@@ -32,7 +32,7 @@ IGNORED_DIR_NAMES = {
 HARDCODED_MEDIA = re.compile(
     r"(?i)([a-z]:[\\/][^\s'\"]+\.(?:mp4|mov|mkv|avi|ts)\b|/(?:users|home)/[^\s'\"]+\.(?:mp4|mov|mkv|avi|ts)\b)"
 )
-ML_ROOTS = {"torch", "cv2", "ultralytics"}
+ML_ROOTS = {"torch", "cv2", "ultralytics", "rapidocr_onnxruntime"}
 
 
 def _git_ls_files():
@@ -143,8 +143,9 @@ def test_importing_the_package_does_not_load_ml_stacks():
     env["PYTHONPATH"] = str(REPO_ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
     code = (
         "import football_ai.cli, football_ai.detection.stage, "
-        "football_ai.tracking.stage, football_ai.pipeline, sys\n"
-        "bad = [name for name in ('torch', 'cv2', 'ultralytics') if name in sys.modules]\n"
+        "football_ai.tracking.stage, football_ai.jersey.stage, football_ai.pipeline, sys\n"
+        "bad = [name for name in ('torch', 'cv2', 'ultralytics', 'rapidocr_onnxruntime') "
+        "if name in sys.modules]\n"
         "raise SystemExit('loaded ' + ','.join(bad) if bad else 0)\n"
     )
     completed = subprocess.run(
@@ -182,3 +183,10 @@ def test_project_metadata_declares_cli_and_lightweight_dependencies():
     assert any(item.lower().startswith("opencv-python-headless") for item in ml)
     assert "opencv-python>=" not in ml_blob
     assert "opencv-python==" not in ml_blob
+    ocr = project["optional-dependencies"]["ocr"]
+    assert any(item.lower().startswith("rapidocr-onnxruntime") for item in ocr)
+    everything = project["optional-dependencies"]["all"]
+    all_blob = " ".join(everything).lower()
+    assert "rapidocr-onnxruntime" in all_blob
+    assert "ultralytics" in all_blob
+    assert "rapidocr" not in blob

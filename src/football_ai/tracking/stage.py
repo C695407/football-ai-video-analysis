@@ -91,6 +91,7 @@ class TrackStage:
             track_high_thresh=tracking.track_high_thresh,
             track_low_thresh=tracking.track_low_thresh,
             new_track_thresh=tracking.new_track_thresh,
+            ball_new_track_thresh=tracking.ball_new_track_thresh,
             match_thresh=tracking.match_thresh,
             track_buffer=tracking.track_buffer,
         )

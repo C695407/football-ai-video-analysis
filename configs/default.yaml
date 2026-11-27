@@ -49,6 +49,9 @@ tracking:
   track_high_thresh: 0.5
   track_low_thresh: 0.1
   new_track_thresh: 0.55
+  # Broadcast ball boxes are often about 0.27-0.49. They start a track at this
+  # lower bar instead of the player new_track_thresh above.
+  ball_new_track_thresh: 0.25
   match_thresh: 0.3
   track_buffer: 30
   # HSV histogram jump between consecutive frames. On a cut, spatial IoU
@@ -63,6 +66,31 @@ tracking:
   reid_similarity_thresh: 0.72
   team_clustering_enabled: true
   max_reid_gallery_per_track: 5
+  save_annotated_video: false
+
+jersey_ocr:
+  # Optional OCR extra (rapidocr-onnxruntime). noop skips digit reading and
+  # still writes identities.json. JerseyOCRBackend is the plug-in for a later
+  # PARSeq model. No weights are committed.
+  backend: rapidocr
+  # Fraction of the player box. The window is the upper torso, inset on x.
+  torso_y_start: 0.12
+  torso_y_end: 0.58
+  torso_x_margin: 0.12
+  min_crop_width: 14
+  min_crop_height: 20
+  min_track_confidence: 0.35
+  max_crops_per_track: 12
+  upscale_min_height: 64
+  # Digits outside 1-99, including 0 and any 3-digit string, are rejected.
+  min_number: 1
+  max_number: 99
+  min_ocr_confidence: 0.45
+  min_votes: 2
+  min_vote_ratio: 0.5
+  # Same team and same accepted number can share a player_key, unless both
+  # entities are visible in one frame.
+  merge_same_team_jersey: true
   save_annotated_video: false
 
 stages:

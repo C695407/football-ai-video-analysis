@@ -239,6 +239,60 @@ def test_player_and_ball_ids_do_not_mix_when_boxes_overlap():
     assert referee[0].track_id not in ids.values()
 
 
+def test_ball_new_track_thresh_keeps_low_confidence_broadcast_balls():
+    tracker = ByteTracker(
+        track_high_thresh=0.5,
+        track_low_thresh=0.1,
+        new_track_thresh=0.55,
+        ball_new_track_thresh=0.25,
+    )
+    low = tracker.update(0, [TrackDetection("ball", (0.0, 0.0, 12.0, 12.0), 0.27)])
+    assert len(low) == 1
+    assert low[0].class_name == "ball"
+    recovered = tracker.update(1, [TrackDetection("ball", (2.0, 0.0, 14.0, 12.0), 0.2)])
+    assert [hit.track_id for hit in recovered] == [low[0].track_id]
+
+    quiet = ByteTracker(new_track_thresh=0.55, ball_new_track_thresh=0.25)
+    assert quiet.update(0, [TrackDetection("ball", (0.0, 0.0, 12.0, 12.0), 0.2)]) == []
+    mid = ByteTracker(new_track_thresh=0.55, ball_new_track_thresh=0.25)
+    assert len(mid.update(0, [TrackDetection("ball", (0.0, 0.0, 12.0, 12.0), 0.49)])) == 1
+    player = ByteTracker(new_track_thresh=0.55, ball_new_track_thresh=0.25)
+    assert player.update(0, [TrackDetection("player", (0.0, 0.0, 30.0, 80.0), 0.49)]) == []
+    # A confident ball still matches before a weaker one, and the player bar is unchanged.
+    spawned = player.update(0, [TrackDetection("player", (0.0, 0.0, 30.0, 80.0), 0.9)])
+    assert len(spawned) == 1
+    assert player.update(1, [TrackDetection("player", (4.0, 0.0, 34.0, 80.0), 0.52)])[0].track_id == spawned[0].track_id
+
+
+def test_default_config_starts_a_ball_track_below_the_player_threshold(tmp_path: Path):
+    context = _context(tmp_path, RunConfig())
+    context.config = replace(
+        context.config,
+        tracking=replace(
+            context.config.tracking,
+            shot_cut_enabled=False,
+            reid_enabled=False,
+            team_clustering_enabled=False,
+        ),
+    )
+    _write_detections(
+        context.paths.detections,
+        [
+            _det(
+                0,
+                [
+                    ("ball", (0.0, 0.0, 12.0, 12.0), 0.3),
+                    ("player", (40.0, 10.0, 80.0, 100.0), 0.4),
+                ],
+            )
+        ],
+    )
+    outcome = TrackStage().run(context)
+    assert outcome.status == STATUS_SUCCEEDED
+    names = {track["class_name"] for track in read_jsonl(context.paths.tracks)[0]["tracks"]}
+    assert names == {"ball"}
+
+
 def test_shot_cut_resets_spatial_association_even_when_iou_would_match():
     tracker = ByteTracker()
     box = (10.0, 10.0, 40.0, 80.0)

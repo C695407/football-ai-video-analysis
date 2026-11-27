@@ -145,14 +145,17 @@ def _block_ml_imports(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(builtins, "__import__", guarded)
 
 
-def test_default_pipeline_detects_tracks_and_leaves_later_stages_unimplemented():
+def test_default_pipeline_runs_detect_track_and_jersey_ocr():
     stages = default_stages()
     assert [stage.name for stage in stages] == list(STAGE_NAMES)
     assert isinstance(stages[0], DetectStage)
     from football_ai.tracking.stage import TrackStage
 
     assert isinstance(stages[1], TrackStage)
-    assert all(type(stage).__name__ == "PlaceholderStage" for stage in stages[2:])
+    from football_ai.jersey.stage import JerseyOCRStage
+
+    assert isinstance(stages[2], JerseyOCRStage)
+    assert all(type(stage).__name__ == "PlaceholderStage" for stage in stages[3:])
 
 
 def test_plan_respects_window_stride_and_max_frames():

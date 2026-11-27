@@ -20,7 +20,7 @@ from football_ai.errors import VideoUnreadableError
 from football_ai.video.clip import extract_clip
 from football_ai.video.frames import extract_frame
 from football_ai.video.probe import probe_video
-from tests.conftest import REPO_ROOT
+from tests.conftest import REPO_ROOT, use_placeholder_stages
 
 pytestmark = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -83,7 +83,14 @@ def _synthesize(path: Path) -> None:
     ]
     errors: list[str] = []
     for command in attempts:
-        completed = subprocess.run(command, capture_output=True, text=True, check=False)
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         if completed.returncode == 0 and path.is_file() and path.stat().st_size > 0:
             return
         errors.append((completed.stderr or completed.stdout or "").strip())
@@ -91,7 +98,10 @@ def _synthesize(path: Path) -> None:
     pytest.skip("ffmpeg could not generate a synthetic MP4: " + " | ".join(errors))
 
 
-def test_probe_clip_frame_and_run_on_synthetic_video(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+def test_probe_clip_frame_and_run_on_synthetic_video(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    use_placeholder_stages(monkeypatch)
     video = tmp_path / "synthetic.mp4"
     _synthesize(video)
     original = video.read_bytes()
@@ -160,6 +170,8 @@ def test_module_entrypoint_probes_synthetic_video(tmp_path: Path):
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         cwd=tmp_path,
         env=env,
     )

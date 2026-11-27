@@ -12,11 +12,35 @@ output:
   directory: outputs
 
 runtime:
-  # auto | cpu | cuda. Phase 1 records the budget and does not load a model.
-  # Defaults match an RTX 5060 Laptop with 8 GB VRAM: FP16 and an 8 GB ceiling.
+  # auto | cpu | cuda. auto uses CUDA when it is available, otherwise CPU.
+  # FP16 is used on CUDA. CPU inference stays FP32. The ceiling matches an
+  # RTX 5060 Laptop with 8 GB VRAM.
   device: auto
   fp16: true
   max_vram_gb: 8.0
+
+detection:
+  # Optional ML extra (ultralytics, torch, opencv-python-headless). Weights are
+  # not committed. A file named model under weights_dir is preferred; otherwise
+  # Ultralytics resolves a standard name such as yolo11s.pt at runtime.
+  # yolo11s at imgsz 960, batch 8, FP16 is the 8 GB profile.
+  backend: ultralytics
+  model: yolo11s.pt
+  weights_dir: weights
+  conf_threshold: 0.25
+  iou_threshold: 0.45
+  imgsz: 960
+  batch_size: 8
+  frame_stride: 1
+  max_frames: null
+  save_annotated_video: false
+  class_map:
+    person: player
+    "sports ball": ball
+    player: player
+    goalkeeper: goalkeeper
+    referee: referee
+    ball: ball
 
 stages:
   detect: true

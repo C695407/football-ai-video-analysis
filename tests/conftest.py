@@ -92,6 +92,23 @@ def install_ffprobe_json(monkeypatch: pytest.MonkeyPatch, document: dict):
     return calls
 
 
+def use_placeholder_stages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a CLI or integration test on the pre-detection stage list.
+
+    The default pipeline now runs player and ball detection. Tests that only
+    check probing and the run directory pass this helper so they do not import
+    torch or open a fake video with OpenCV.
+    """
+
+    from football_ai.pipeline import PlaceholderStage
+    from football_ai.schemas import STAGE_NAMES
+
+    monkeypatch.setattr(
+        "football_ai.pipeline.default_stages",
+        lambda: [PlaceholderStage(name) for name in STAGE_NAMES],
+    )
+
+
 @pytest.fixture
 def repo_root() -> Path:
     return REPO_ROOT

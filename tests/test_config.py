@@ -26,6 +26,22 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.runtime.device == "auto"
     assert config.runtime.fp16 is True
     assert config.runtime.max_vram_gb == 8.0
+    assert config.detection.backend == "ultralytics"
+    assert config.detection.model == "yolo11s.pt"
+    assert config.detection.weights_dir == Path("weights")
+    assert config.detection.conf_threshold == 0.25
+    assert config.detection.iou_threshold == 0.45
+    assert config.detection.imgsz == 960
+    assert config.detection.batch_size == 8
+    assert config.detection.frame_stride == 1
+    assert config.detection.max_frames is None
+    assert config.detection.save_annotated_video is False
+    assert config.detection.class_map["person"] == "player"
+    assert config.detection.class_map["sports ball"] == "ball"
+    assert config.detection.class_map["player"] == "player"
+    assert config.detection.class_map["goalkeeper"] == "goalkeeper"
+    assert config.detection.class_map["referee"] == "referee"
+    assert config.detection.class_map["ball"] == "ball"
     assert config.stages.detect is True
     assert config.stages.track is True
     assert config.stages.jersey_ocr is True
@@ -72,6 +88,8 @@ stages:
     assert loaded.stages.detect is False
     assert loaded.stages.track is True
     assert loaded.stages.report is True
+    assert loaded.detection.model == "yolo11s.pt"
+    assert loaded.detection.class_map["sports ball"] == "ball"
 
     updated = apply_cli_overrides(
         loaded,
@@ -138,6 +156,48 @@ def test_invalid_window(tmp_path: Path):
         load_config(path)
     path.write_text("input:\n  video_path: ''\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="empty"):
+        load_config(path)
+
+
+def test_detection_overrides_and_invalid_values(tmp_path: Path):
+    updated = apply_cli_overrides(
+        default_config(),
+        model="yolo11n.pt",
+        frame_stride=2,
+        max_frames=12,
+        save_annotated=True,
+        device="cpu",
+    )
+    assert updated.detection.model == "yolo11n.pt"
+    assert updated.detection.frame_stride == 2
+    assert updated.detection.max_frames == 12
+    assert updated.detection.save_annotated_video is True
+    assert updated.detection.imgsz == 960
+    assert updated.detection.batch_size == 8
+    assert updated.runtime.device == "cpu"
+    assert updated.runtime.fp16 is True
+    assert updated.runtime.max_vram_gb == 8.0
+
+    kept = apply_cli_overrides(updated, save_annotated=None, model=None, device=None)
+    assert kept.detection.save_annotated_video is True
+    assert kept.detection.model == "yolo11n.pt"
+    assert kept.runtime.device == "cpu"
+
+    path = tmp_path / "bad.yaml"
+    path.write_text("detection:\n  frame_stride: 0\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="frame_stride"):
+        load_config(path)
+    path.write_text("detection:\n  conf_threshold: 1.5\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="conf_threshold"):
+        load_config(path)
+    path.write_text("detection:\n  backend: other\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="backend"):
+        load_config(path)
+    path.write_text("detection:\n  class_map:\n    Person: player\n    person: ball\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="more than once"):
+        load_config(path)
+    path.write_text("detection:\n  extra: 1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unknown detection key"):
         load_config(path)
 
 

@@ -8,14 +8,20 @@ version = "0.1.0"
 description = "AI analysis system for broadcast football match videos"
 readme = "README.md"
 requires-python = ">=3.11"
-# Phase 1 stays free of PyTorch, Ultralytics, and OpenCV. Video I/O uses
-# ffprobe/ffmpeg on PATH. Inference dependencies belong to later phases.
+# The base install stays free of PyTorch, Ultralytics, and OpenCV so unit tests
+# run without a GPU. Video probing still uses ffprobe/ffmpeg on PATH.
+# Detection imports those libraries only when the ml extra is installed.
 dependencies = [
     "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+ml = [
+    "ultralytics>=8.3.0",
+    "torch>=2.2.0",
+    "opencv-python-headless>=4.9.0",
+]
 
 [project.scripts]
 football-ai = "football_ai.cli:main"

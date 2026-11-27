@@ -39,6 +39,14 @@ class ClipExtractError(VideoError):
     """ffmpeg could not write a time-bounded clip or frame."""
 
 
+class DetectionError(FootballAIError):
+    """Player and ball detection could not read frames or run the model."""
+
+
+class MissingDependencyError(DetectionError):
+    """An optional ML package required for detection is not installed."""
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

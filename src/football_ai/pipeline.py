@@ -1,20 +1,20 @@
 """Run enabled stages and record status plus timing in the run manifest.
 
-Phase 1 ships a placeholder for every stage. Enabled placeholders finish as
-``not_implemented`` so the directory contract is real before detection,
-tracking, OCR, calibration, metrics, or the report exist. Disabled stages are
-``skipped``. An unexpected exception is ``failed`` and stops later stages.
+The detect stage reads frames and writes ``detections.jsonl``. Tracking, jersey
+OCR, calibration, metrics, and the report stay ``not_implemented``. Disabled
+stages are ``skipped``. An unexpected exception is ``failed`` and stops later
+stages.
 """
 
 from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from football_ai import __version__
 from football_ai.config import RunConfig, validate_config
@@ -43,9 +43,19 @@ Clock = Callable[[], datetime]
 
 
 class StageOutcome:
-    """What a stage reports when it returns normally."""
+    """What a stage reports when it returns normally.
 
-    def __init__(self, status: str, message: str = "") -> None:
+    ``metrics`` is copied onto the manifest record for stages that measure
+    their work. The pipeline sets ``metrics["elapsed_sec"]`` from the same
+    timer as the stage record.
+    """
+
+    def __init__(
+        self,
+        status: str,
+        message: str = "",
+        metrics: Mapping[str, Any] | None = None,
+    ) -> None:
         if status not in {STATUS_SUCCEEDED, STATUS_NOT_IMPLEMENTED, STATUS_FAILED}:
             raise ValueError(
                 "StageOutcome status must be succeeded, not_implemented, or failed, "
@@ -53,6 +63,7 @@ class StageOutcome:
             )
         self.status = status
         self.message = message
+        self.metrics = None if metrics is None else dict(metrics)
 
 
 class Stage(Protocol):
@@ -105,9 +116,21 @@ class PlaceholderStage:
 
 
 def default_stages() -> list[Stage]:
-    """Return the six contract stages in manifest order."""
+    """Return the six contract stages in manifest order.
 
-    return [PlaceholderStage(name) for name in STAGE_NAMES]
+    ``detect`` is the player and ball detector. The other stages stay
+    placeholders until a later phase implements them.
+    """
+
+    from football_ai.detection.stage import DetectStage
+
+    stages: list[Stage] = []
+    for name in STAGE_NAMES:
+        if name == "detect":
+            stages.append(DetectStage())
+        else:
+            stages.append(PlaceholderStage(name))
+    return stages
 
 
 class Pipeline:
@@ -189,6 +212,11 @@ class Pipeline:
                 )
                 failed_name = stage.name
                 continue
+            elapsed = round(time.perf_counter() - timer, 6)
+            metrics = None
+            if outcome.metrics is not None:
+                metrics = dict(outcome.metrics)
+                metrics["elapsed_sec"] = elapsed
             records.append(
                 StageStatusRecord(
                     name=stage.name,
@@ -196,8 +224,9 @@ class Pipeline:
                     status=outcome.status,
                     started_at=started_at,
                     finished_at=format_timestamp(now()),
-                    elapsed_sec=round(time.perf_counter() - timer, 6),
+                    elapsed_sec=elapsed,
                     message=outcome.message,
+                    metrics=metrics,
                 )
             )
             if outcome.status == STATUS_FAILED:

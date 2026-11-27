@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Secrets and local env
+.env
+.env.*
+
+# Model weights and large artifacts
+*.pt
+*.pth
+*.onnx
+*.engine
+*.weights
+*.ckpt
+*.safetensors
+weights/
+checkpoints/
+
+# Datasets and media (keep sample lists in git, not the files)
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.ts
+data/
+datasets/
+videos/
+
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini

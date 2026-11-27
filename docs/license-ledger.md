@@ -10,7 +10,9 @@
 | --- | --- | --- | --- |
 | 本仓库 `football-ai-video-analysis` | 待定（尚未选择对外许可证） | 私有开发 | 对外开源前再定许可证，且须能覆盖依赖义务 |
 | [COSMIC-DAWN-PH/football-analysis](https://github.com/COSMIC-DAWN-PH/football-analysis) 及上游 [mradovic38/football-analysis](https://github.com/mradovic38/football-analysis) | MIT（代码） | **已选定的主分析底座**；阶段 0 只作设计参考，**不拷贝**其源码 | 已有热力图与战术摘要，较适合个人项目先起步。以后引入代码时须保留版权与许可声明 |
-| Ultralytics YOLO（主底座常见依赖） | AGPL-3.0 | 计划作为检测依赖，阶段 0 尚未安装 | 若公开代码或提供网络服务，AGPL 可能要求开放相应源码。进入阶段 1 前须确认使用方式；如需更宽松许可，应评估替代检测器 |
+| Ultralytics YOLO（`ultralytics`） | AGPL-3.0 | 阶段 2 检测后端，仅作为可选依赖 `[project.optional-dependencies] ml`。基础安装和单元测试不导入它 | 未拷贝其源码，只在运行时调用库 API。若公开分发本项目或提供网络服务，AGPL 可能要求开放相应源码。个人非商业使用符合当前台账前提；商用或公开发布前必须重新评估，必要时更换检测器 |
+| PyTorch（`torch`） | BSD-3-Clause | 可选依赖 `ml`，供 Ultralytics 推理以及 CUDA / CPU 选择。基础安装不依赖 | 不把 CUDA 运行库或轮子打进仓库。RTX 5060 需要用户自行安装与驱动匹配的 CUDA 版 torch；没有 CUDA 时检测自动改走 CPU |
+| OpenCV（`opencv-python-headless`） | Apache-2.0（OpenCV 主体）/ MIT 或 BSD（wheel 内部分第三方组件） | 可选依赖 `ml`。用 `cv2.VideoCapture` 读帧，并在需要时写出标注预览。无 GUI | 不引入带 GUI 的 `opencv-python`。未拷贝 OpenCV 源码。Windows 上的非 ASCII 路径由本仓库自己的打开逻辑处理，不借用其他项目的读取代码 |
 | [mkoshkina/jersey-number-pipeline](https://github.com/mkoshkina/jersey-number-pipeline) | CC BY-NC 3.0 | **计划中的球衣号码模块**；个人非商用可用 | **不可用于商业用途**。商用前必须更换方案。另：有来源称 Yerdana 相关号码识别准确率为 93.04%，该数字**未经本项目核实**，不得当作已验收指标 |
 
 ### 仅可参考、禁止拷贝（无 LICENSE 或不作为依赖引入）
@@ -27,7 +29,8 @@
 | 项目 | 许可 | 本仓库用法 | 备注与风险 |
 | --- | --- | --- | --- |
 | 主底座相关检测 / 分割 / 关键点权重 | **未随本仓库捆绑**；选用时必须单独核实权重许可 | 不得提交 `*.pt` / `*.pth` / `*.onnx` 等文件 | 代码为 MIT 并不等于权重可自由再分发。下载与使用前须核对官方说明与训练数据许可 |
-| YOLO / Ultralytics 官方权重 | 须按 Ultralytics 当时条款核实（代码侧为 AGPL-3.0） | 本机缓存，不入库 | 与 AGPL 依赖一并评估发布形态 |
+| 默认检测权重 `yolo11s.pt`（Ultralytics YOLO11 small，COCO 预训练） | 权重随 Ultralytics 以 AGPL-3.0 分发；COCO 数据集为 CC BY 4.0 | **不入库，也不在测试中下载**。`detection.model` 默认就是这个名字。`weights/` 下已有同名文件时用本地文件，否则运行时交给 Ultralytics 解析（可能下载到本机缓存） | 禁止提交 `*.pt` / `*.onnx`。这是通用 COCO 类别，经 `class_map` 把 `person` 映射为 `player`、`sports ball` 映射为 `ball`，其余 COCO 类丢弃。个人非商业使用；对外发布前须与 AGPL 和 COCO 署名要求一并复核 |
+| 自训或第三方足球检测权重（类别如 `player` / `goalkeeper` / `referee` / `ball`） | **选用时必须单独核实**，代码许可不等于权重许可 | 只放在本机 `weights/`，或由 `--model` 传入路径，不入库 | `class_map` 能原样收下这些类名。未核实许可的权重不得复制进本仓库 |
 | 球衣号码流水线所用权重 | 随 CC BY-NC 3.0 代码，按非商业条款使用 | 本机缓存，不入库 | 商用不可继续使用 |
 
 ## 三、数据集与输入视频

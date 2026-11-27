@@ -139,6 +139,95 @@ class Detection:
 
 
 @dataclass(frozen=True)
+class DetectionBox:
+    """One box inside a per-frame ``detections.jsonl`` record.
+
+    ``bbox_xyxy`` is ``[x1, y1, x2, y2]`` in image pixels, not meters.
+    ``class_id`` is the model's class index. ``class_name`` is the mapped
+    label, such as ``player`` or ``ball``.
+    """
+
+    bbox_xyxy: tuple[float, float, float, float]
+    confidence: float
+    class_id: int
+    class_name: str
+
+    def __post_init__(self) -> None:
+        box = self.bbox_xyxy
+        if isinstance(box, (str, bytes)) or not isinstance(box, (tuple, list)) or len(box) != 4:
+            raise ValueError(
+                "bbox_xyxy must be four pixel coordinates [x1, y1, x2, y2], "
+                f"got {box!r}."
+            )
+        coords: list[float] = []
+        for value in box:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"bbox_xyxy values must be pixel coordinates, got {value!r}.")
+            coords.append(float(value))
+        x1, y1, x2, y2 = coords
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(
+                "Detection box must have positive width and height in image pixels "
+                f"(bbox_xyxy={[x1, y1, x2, y2]})."
+            )
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)):
+            raise ValueError(f"confidence must be a number in [0, 1], got {self.confidence!r}.")
+        confidence = float(self.confidence)
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError(f"confidence must be between 0 and 1, got {self.confidence}.")
+        if isinstance(self.class_id, bool) or not isinstance(self.class_id, int) or self.class_id < 0:
+            raise ValueError(f"class_id must be an integer >= 0, got {self.class_id!r}.")
+        if not isinstance(self.class_name, str) or not self.class_name.strip():
+            raise ValueError(f"class_name must be a non-empty string, got {self.class_name!r}.")
+        object.__setattr__(self, "bbox_xyxy", (x1, y1, x2, y2))
+        object.__setattr__(self, "confidence", confidence)
+        object.__setattr__(self, "class_name", self.class_name.strip())
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "bbox_xyxy": list(self.bbox_xyxy),
+            "confidence": self.confidence,
+            "class_id": self.class_id,
+            "class_name": self.class_name,
+        }
+
+
+@dataclass(frozen=True)
+class FrameDetections:
+    """Detections for one processed frame, one line of ``detections.jsonl``.
+
+    ``frame_idx`` is the source-video frame index (``timestamp_sec`` is
+    ``frame_idx / fps``). Frames the detector kept are written even when
+    ``detections`` is empty.
+    """
+
+    frame_idx: int
+    timestamp_sec: float
+    detections: tuple[DetectionBox, ...] = ()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.frame_idx, bool) or not isinstance(self.frame_idx, int) or self.frame_idx < 0:
+            raise ValueError(f"frame_idx must be an integer >= 0, got {self.frame_idx!r}.")
+        if isinstance(self.timestamp_sec, bool) or not isinstance(self.timestamp_sec, (int, float)):
+            raise ValueError(f"timestamp_sec must be a number >= 0, got {self.timestamp_sec!r}.")
+        if self.timestamp_sec < 0:
+            raise ValueError(f"timestamp_sec must be >= 0, got {self.timestamp_sec}.")
+        boxes = tuple(self.detections)
+        for box in boxes:
+            if not isinstance(box, DetectionBox):
+                raise TypeError(f"detections must contain DetectionBox values, got {type(box)!r}.")
+        object.__setattr__(self, "timestamp_sec", float(self.timestamp_sec))
+        object.__setattr__(self, "detections", boxes)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "frame_idx": self.frame_idx,
+            "timestamp_sec": self.timestamp_sec,
+            "detections": [box.to_dict() for box in self.detections],
+        }
+
+
+@dataclass(frozen=True)
 class TrackPoint:
     """One point on a track.
 
@@ -347,6 +436,7 @@ class StageStatusRecord:
     finished_at: str | None
     elapsed_sec: float | None
     message: str
+    metrics: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.name not in STAGE_NAMES:
@@ -357,9 +447,13 @@ class StageStatusRecord:
             raise ValueError(f"enabled must be a boolean, got {self.enabled!r}.")
         if not isinstance(self.message, str):
             raise ValueError("stage message must be a string.")
+        if self.metrics is not None:
+            if not isinstance(self.metrics, dict):
+                raise ValueError(f"stage metrics must be a mapping or null, got {self.metrics!r}.")
+            object.__setattr__(self, "metrics", dict(self.metrics))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "name": self.name,
             "enabled": self.enabled,
             "status": self.status,
@@ -368,6 +462,9 @@ class StageStatusRecord:
             "elapsed_sec": self.elapsed_sec,
             "message": self.message,
         }
+        if self.metrics is not None:
+            payload["metrics"] = self.metrics
+        return payload
 
 
 @dataclass(frozen=True)

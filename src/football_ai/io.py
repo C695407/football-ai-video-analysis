@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,25 @@ def write_jsonl(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
     path.write_text(body, encoding="utf-8")
 
 
+@contextmanager
+def jsonl_writer(path: Path) -> Iterator[Callable[[Mapping[str, Any]], None]]:
+    """Write JSONL records incrementally so a long match is not buffered.
+
+    The file is truncated when the writer opens. Each record is one UTF-8 line.
+    """
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("w", encoding="utf-8")
+    try:
+        def write(record: Mapping[str, Any]) -> None:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.flush()
+
+        yield write
+    finally:
+        handle.close()
+
+
 def read_jsonl(path: Path) -> list[Any]:
     records: list[Any] = []
     text = path.read_text(encoding="utf-8")
@@ -150,9 +170,9 @@ def read_csv_dicts(path: Path) -> list[dict[str, str]]:
 def initialize_summary_artifacts(paths: RunPaths) -> None:
     """Create empty detection/track logs and an initialized metrics summary.
 
-    The files exist so later phases can replace their contents without changing
-    the run layout. Empty JSONL files contain no rows. The CSV contains only
-    the header. Metrics declare meter units and zero players.
+    The detect stage replaces ``detections.jsonl`` when it runs. Empty JSONL
+    files contain no rows. The CSV contains only the header. Metrics declare
+    meter units and zero players.
     """
 
     write_detections(paths.detections, [])

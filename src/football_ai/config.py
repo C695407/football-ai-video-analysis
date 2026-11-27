@@ -16,12 +16,40 @@ from football_ai.errors import ConfigError
 from football_ai.schemas import STAGE_NAMES
 
 DEVICES: frozenset[str] = frozenset({"auto", "cpu", "cuda"})
+DETECTION_BACKENDS: frozenset[str] = frozenset({"ultralytics"})
 
-_TOP_LEVEL_KEYS = frozenset({"input", "output", "runtime", "stages"})
+# COCO names used by official YOLO checkpoints, plus the classes a custom
+# football model is expected to emit. Values are the labels written to
+# detections.jsonl. Unmapped model classes are dropped at inference time.
+DEFAULT_CLASS_MAP: dict[str, str] = {
+    "person": "player",
+    "sports ball": "ball",
+    "player": "player",
+    "goalkeeper": "goalkeeper",
+    "referee": "referee",
+    "ball": "ball",
+}
+
+_TOP_LEVEL_KEYS = frozenset({"input", "output", "runtime", "stages", "detection"})
 _INPUT_KEYS = frozenset({"video_path", "start_sec", "duration_sec"})
 _OUTPUT_KEYS = frozenset({"directory"})
 _RUNTIME_KEYS = frozenset({"device", "fp16", "max_vram_gb"})
 _STAGE_KEYS = frozenset(STAGE_NAMES)
+_DETECTION_KEYS = frozenset(
+    {
+        "backend",
+        "model",
+        "weights_dir",
+        "conf_threshold",
+        "iou_threshold",
+        "imgsz",
+        "batch_size",
+        "frame_stride",
+        "max_frames",
+        "save_annotated_video",
+        "class_map",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -42,15 +70,39 @@ class OutputConfig:
 
 @dataclass(frozen=True)
 class RuntimeConfig:
-    """Hardware budget recorded for later inference stages.
+    """Hardware budget for detection and later inference stages.
 
     Defaults target an RTX 5060 Laptop with 8 GB of VRAM: automatic device
-    selection, FP16, and an 8 GB ceiling. Phase 1 does not load a model.
+    selection, FP16 on CUDA, and an 8 GB ceiling. ``device: auto`` uses CUDA
+    when it is available and otherwise falls back to CPU with FP32.
     """
 
     device: str = "auto"
     fp16: bool = True
     max_vram_gb: float = 8.0
+
+
+@dataclass(frozen=True)
+class DetectionConfig:
+    """Player and ball detector settings. No video path lives here.
+
+    ``model`` is a Ultralytics model name (``yolo11s.pt``) or a local weight
+    file. Official names are resolved by Ultralytics at runtime and are not
+    committed. A file under ``weights_dir`` with the same filename wins.
+    ``class_map`` accepts COCO names and custom football-model names.
+    """
+
+    backend: str = "ultralytics"
+    model: str = "yolo11s.pt"
+    weights_dir: Path = Path("weights")
+    conf_threshold: float = 0.25
+    iou_threshold: float = 0.45
+    imgsz: int = 960
+    batch_size: int = 8
+    frame_stride: int = 1
+    max_frames: int | None = None
+    save_annotated_video: bool = False
+    class_map: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CLASS_MAP))
 
 
 @dataclass(frozen=True)
@@ -78,6 +130,7 @@ class RunConfig:
     output: OutputConfig = field(default_factory=OutputConfig)
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     stages: StageToggles = field(default_factory=StageToggles)
+    detection: DetectionConfig = field(default_factory=DetectionConfig)
 
 
 def default_config() -> RunConfig:
@@ -131,6 +184,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     output_data = _section(data, "output", _OUTPUT_KEYS)
     runtime_data = _section(data, "runtime", _RUNTIME_KEYS)
     stage_data = _section(data, "stages", _STAGE_KEYS)
+    detection_data = _section(data, "detection", _DETECTION_KEYS)
 
     input_config = base.input
     if "video_path" in input_data:
@@ -172,11 +226,13 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
         if name in stage_data:
             stage_values[name] = _as_bool(stage_data[name], f"stages.{name}")
     stages = StageToggles(**stage_values)
+    detection_config = _detection_from_section(base.detection, detection_data)
     return RunConfig(
         input=input_config,
         output=output_config,
         runtime=runtime_config,
         stages=stages,
+        detection=detection_config,
     )
 
 
@@ -186,8 +242,13 @@ def apply_cli_overrides(
     video_path: str | None = None,
     start_sec: float | None = None,
     duration_sec: float | None = None,
+    model: str | None = None,
+    frame_stride: int | None = None,
+    max_frames: int | None = None,
+    save_annotated: bool | None = None,
+    device: str | None = None,
 ) -> RunConfig:
-    """Override input fields that were explicitly passed on the command line.
+    """Override fields that were explicitly passed on the command line.
 
     ``None`` means the flag was omitted, so the YAML or default value is kept.
     ``--output`` is not applied here: it selects the run directory itself,
@@ -201,7 +262,36 @@ def apply_cli_overrides(
         input_config = replace(input_config, start_sec=_as_float(start_sec, "--start"))
     if duration_sec is not None:
         input_config = replace(input_config, duration_sec=_as_optional_float(duration_sec, "--duration"))
-    return replace(config, input=input_config)
+
+    runtime_config = config.runtime
+    if device is not None:
+        if not isinstance(device, str):
+            raise ConfigError(f"--device must be a string, got {device!r}.")
+        runtime_config = replace(runtime_config, device=device.strip())
+
+    detection_config = config.detection
+    if model is not None:
+        detection_config = replace(detection_config, model=_as_nonempty_string(model, "--model"))
+    if frame_stride is not None:
+        detection_config = replace(
+            detection_config,
+            frame_stride=_as_positive_int(frame_stride, "--frame-stride"),
+        )
+    if max_frames is not None:
+        detection_config = replace(
+            detection_config,
+            max_frames=_as_positive_int(max_frames, "--max-frames"),
+        )
+    if save_annotated is not None:
+        if not isinstance(save_annotated, bool):
+            raise ConfigError(f"--save-annotated must be a boolean, got {save_annotated!r}.")
+        detection_config = replace(detection_config, save_annotated_video=save_annotated)
+    return replace(
+        config,
+        input=input_config,
+        runtime=runtime_config,
+        detection=detection_config,
+    )
 
 
 def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
@@ -242,6 +332,7 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
         raise ConfigError("output.directory must be a path.")
     if not str(config.output.directory).strip():
         raise ConfigError("output.directory must not be empty.")
+    _validate_detection(config.detection)
 
 
 def resolve_config_path(explicit: str | None, *, cwd: Path | None = None) -> Path | None:
@@ -306,6 +397,158 @@ def _as_optional_float(value: object, label: str) -> float | None:
     if value is None:
         return None
     return _as_float(value, label)
+
+
+def _detection_from_section(base: DetectionConfig, data: dict[str, object]) -> DetectionConfig:
+    config = base
+    if "backend" in data:
+        config = replace(config, backend=_as_nonempty_string(data["backend"], "detection.backend"))
+    if "model" in data:
+        config = replace(config, model=_as_nonempty_string(data["model"], "detection.model"))
+    if "weights_dir" in data:
+        config = replace(config, weights_dir=_as_directory(data["weights_dir"], "detection.weights_dir"))
+    if "conf_threshold" in data:
+        config = replace(
+            config,
+            conf_threshold=_as_unit_interval(data["conf_threshold"], "detection.conf_threshold"),
+        )
+    if "iou_threshold" in data:
+        config = replace(
+            config,
+            iou_threshold=_as_unit_interval(data["iou_threshold"], "detection.iou_threshold"),
+        )
+    if "imgsz" in data:
+        config = replace(config, imgsz=_as_positive_int(data["imgsz"], "detection.imgsz"))
+    if "batch_size" in data:
+        config = replace(config, batch_size=_as_positive_int(data["batch_size"], "detection.batch_size"))
+    if "frame_stride" in data:
+        config = replace(
+            config,
+            frame_stride=_as_positive_int(data["frame_stride"], "detection.frame_stride"),
+        )
+    if "max_frames" in data:
+        config = replace(
+            config,
+            max_frames=_as_optional_positive_int(data["max_frames"], "detection.max_frames"),
+        )
+    if "save_annotated_video" in data:
+        config = replace(
+            config,
+            save_annotated_video=_as_bool(data["save_annotated_video"], "detection.save_annotated_video"),
+        )
+    if "class_map" in data:
+        config = replace(config, class_map=_as_class_map(data["class_map"]))
+    return config
+
+
+def _validate_detection(detection: DetectionConfig) -> None:
+    if detection.backend not in DETECTION_BACKENDS:
+        allowed = ", ".join(sorted(DETECTION_BACKENDS))
+        raise ConfigError(
+            f"detection.backend must be one of {allowed}, got {detection.backend!r}. "
+            "The detector interface can grow another backend later; this phase ships ultralytics."
+        )
+    if not isinstance(detection.model, str) or not detection.model.strip():
+        raise ConfigError(
+            "detection.model must be a non-empty model name or weight-file path, "
+            f"got {detection.model!r}."
+        )
+    if not isinstance(detection.weights_dir, Path) or not str(detection.weights_dir).strip():
+        raise ConfigError("detection.weights_dir must be a non-empty directory path.")
+    _as_unit_interval(detection.conf_threshold, "detection.conf_threshold")
+    _as_unit_interval(detection.iou_threshold, "detection.iou_threshold")
+    imgsz = _as_positive_int(detection.imgsz, "detection.imgsz")
+    if imgsz < 32:
+        raise ConfigError(
+            f"detection.imgsz must be >= 32, got {detection.imgsz}. "
+            "960 is the default for an 8 GB GPU running yolo11s in FP16."
+        )
+    _as_positive_int(detection.batch_size, "detection.batch_size")
+    _as_positive_int(detection.frame_stride, "detection.frame_stride")
+    if detection.max_frames is not None:
+        _as_positive_int(detection.max_frames, "detection.max_frames")
+    if not isinstance(detection.save_annotated_video, bool):
+        raise ConfigError(
+            "detection.save_annotated_video must be a boolean, "
+            f"got {detection.save_annotated_video!r}."
+        )
+    if not isinstance(detection.class_map, dict) or not detection.class_map:
+        raise ConfigError(
+            "detection.class_map must be a non-empty mapping of model class names "
+            "to output labels (for example person: player)."
+        )
+    _as_class_map(detection.class_map)
+
+
+def _as_class_map(value: object) -> dict[str, str]:
+    if not isinstance(value, dict) or not value:
+        raise ConfigError(
+            "detection.class_map must be a non-empty mapping of model class names "
+            f"to output labels, got {value!r}."
+        )
+    mapped: dict[str, str] = {}
+    seen: set[str] = set()
+    for key, label in value.items():
+        if not isinstance(key, str) or not isinstance(label, str):
+            raise ConfigError(
+                "detection.class_map keys and values must be strings, "
+                f"got {key!r}: {label!r}."
+            )
+        source = key.strip()
+        target = label.strip()
+        if not source or not target:
+            raise ConfigError(
+                "detection.class_map entries must be non-empty strings, "
+                f"got {key!r}: {label!r}."
+            )
+        normalized = " ".join(source.lower().split())
+        if normalized in seen:
+            raise ConfigError(
+                f"detection.class_map lists {source!r} more than once. "
+                "Each model class needs one output label."
+            )
+        seen.add(normalized)
+        mapped[source] = target
+    return mapped
+
+
+def _as_nonempty_string(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"{label} must be a non-empty string, got {value!r}.")
+    return value.strip()
+
+
+def _as_directory(value: object, label: str) -> Path:
+    if isinstance(value, Path):
+        text = str(value).strip()
+    elif isinstance(value, str):
+        text = value.strip()
+    else:
+        raise ConfigError(f"{label} must be a directory path string, got {value!r}.")
+    if not text:
+        raise ConfigError(f"{label} must be a non-empty directory path.")
+    return Path(text)
+
+
+def _as_positive_int(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{label} must be an integer >= 1, got {value!r}.")
+    if value < 1:
+        raise ConfigError(f"{label} must be >= 1, got {value}.")
+    return value
+
+
+def _as_optional_positive_int(value: object, label: str) -> int | None:
+    if value is None:
+        return None
+    return _as_positive_int(value, label)
+
+
+def _as_unit_interval(value: object, label: str) -> float:
+    number = _as_float(value, label)
+    if not 0.0 <= number <= 1.0:
+        raise ConfigError(f"{label} must be between 0 and 1, got {value!r}.")
+    return number
 
 
 def _as_optional_path(value: object, *, allow_empty: bool = False) -> Path | None:

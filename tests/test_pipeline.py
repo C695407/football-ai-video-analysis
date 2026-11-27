@@ -14,6 +14,7 @@ from football_ai.errors import StageFailedError
 from football_ai.io import read_json
 from football_ai.pipeline import (
     Pipeline,
+    PlaceholderStage,
     StageOutcome,
     default_stages,
     execute_run,
@@ -82,6 +83,7 @@ def test_execute_run_writes_manifest_and_initialized_artifacts(monkeypatch, tmp_
         config_path=None,
         run_id="unit-run",
         clock=lambda: fixed,
+        stages=[PlaceholderStage(name) for name in STAGE_NAMES],
     )
     assert manifest.run_id == "unit-run"
     assert manifest.output_dir == str(run_dir.resolve())
@@ -162,6 +164,7 @@ def test_window_is_clamped_to_video_duration(monkeypatch, tmp_path: Path):
     video.write_bytes(b"fake-video")
     install_ffprobe_json(monkeypatch, ffprobe_document(duration="10.0", nb_frames="250"))
     config = apply_cli_overrides(RunConfig(), video_path=str(video), start_sec=8, duration_sec=5)
+    config = replace(config, stages=replace(config.stages, detect=False))
     manifest = execute_run(config, run_dir=tmp_path / "run", run_id="window-run")
     assert manifest.window.start_sec == 8
     assert manifest.window.duration_sec == 5

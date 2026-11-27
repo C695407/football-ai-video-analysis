@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from football_ai.cli import main
-from tests.conftest import REPO_ROOT, ffprobe_document, install_ffprobe_json
+from tests.conftest import REPO_ROOT, ffprobe_document, install_ffprobe_json, use_placeholder_stages
 
 
 def test_probe_text_and_json(monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -37,6 +37,7 @@ def test_probe_text_and_json(monkeypatch, tmp_path: Path, capsys: pytest.Capture
 def test_probe_and_run_accept_non_ascii_filename(
     monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
+    use_placeholder_stages(monkeypatch)
     video = tmp_path / "中文比赛.mp4"
     video.write_bytes(b"abc")
     install_ffprobe_json(monkeypatch, ffprobe_document())
@@ -73,6 +74,7 @@ def test_usage_error_without_a_command():
 
 
 def test_run_writes_contract(monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    use_placeholder_stages(monkeypatch)
     video = tmp_path / "broadcast.mp4"
     video.write_bytes(b"fake-video")
     install_ffprobe_json(monkeypatch, ffprobe_document())
@@ -138,7 +140,75 @@ def test_run_rejects_start_outside_the_video(monkeypatch, tmp_path: Path, capsys
     assert not output.exists()
 
 
+def test_run_cli_overrides_detection_settings(
+    monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    seen: dict[str, object] = {}
+
+    class _CaptureDetect:
+        name = "detect"
+
+        def is_enabled(self, config) -> bool:
+            return True
+
+        def run(self, context):
+            from football_ai.pipeline import StageOutcome
+            from football_ai.schemas import STATUS_SUCCEEDED
+
+            seen["model"] = context.config.detection.model
+            seen["stride"] = context.config.detection.frame_stride
+            seen["max_frames"] = context.config.detection.max_frames
+            seen["annotated"] = context.config.detection.save_annotated_video
+            seen["device"] = context.config.runtime.device
+            return StageOutcome(STATUS_SUCCEEDED, "captured overrides")
+
+    from football_ai.pipeline import PlaceholderStage
+    from football_ai.schemas import STAGE_NAMES
+
+    monkeypatch.setattr(
+        "football_ai.pipeline.default_stages",
+        lambda: [_CaptureDetect()] + [PlaceholderStage(name) for name in STAGE_NAMES if name != "detect"],
+    )
+    output = tmp_path / "analysis"
+    with pytest.raises(SystemExit) as caught:
+        main(
+            [
+                "run",
+                "--video",
+                str(video),
+                "--output",
+                str(output),
+                "--model",
+                "yolo11n.pt",
+                "--frame-stride",
+                "4",
+                "--max-frames",
+                "3",
+                "--save-annotated",
+                "--device",
+                "cpu",
+            ]
+        )
+    assert caught.value.code == 0
+    assert seen == {
+        "model": "yolo11n.pt",
+        "stride": 4,
+        "max_frames": 3,
+        "annotated": True,
+        "device": "cpu",
+    }
+    manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["runtime"]["device"] == "cpu"
+    assert manifest["runtime"]["fp16"] is True
+    assert manifest["stages"][0]["status"] == "succeeded"
+    capsys.readouterr()
+
+
 def test_run_refuses_to_reuse_a_directory(monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    use_placeholder_stages(monkeypatch)
     video = tmp_path / "broadcast.mp4"
     video.write_bytes(b"fake-video")
     install_ffprobe_json(monkeypatch, ffprobe_document())

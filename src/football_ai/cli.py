@@ -24,9 +24,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="football-ai",
         description=(
-            "Probe a broadcast football video and prepare a match-analysis run directory. "
+            "Probe a broadcast football video and run match analysis. "
             "Pass any MP4, MOV, MKV, AVI, or TS path at runtime. "
-            "This command does not load a detection model."
+            "The detect stage loads a model only when stages.detect is true and the ml extra is installed."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = subparsers.add_parser(
         "run",
-        help="Validate config, probe the video, and write the standardized run directory.",
+        help="Probe the video, run enabled stages, and write the run directory.",
     )
     run.add_argument(
         "--video",
@@ -81,6 +81,42 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Analysis window length in seconds. Overrides input.duration_sec. Omit to run through the end.",
+    )
+    run.add_argument(
+        "--model",
+        default=None,
+        help=(
+            "Detection model name or weight-file path. Overrides detection.model. "
+            "A file in detection.weights_dir with the same name is preferred. "
+            "Weights are not part of the repository."
+        ),
+    )
+    run.add_argument(
+        "--frame-stride",
+        type=int,
+        default=None,
+        help="Process every Nth frame inside the analysis window. Overrides detection.frame_stride.",
+    )
+    run.add_argument(
+        "--max-frames",
+        type=int,
+        default=None,
+        help="Stop after this many processed frames. Overrides detection.max_frames.",
+    )
+    run.add_argument(
+        "--save-annotated",
+        action="store_true",
+        default=None,
+        help=(
+            "Write annotated_detections.mp4 into the run directory. "
+            "Overrides detection.save_annotated_video when passed."
+        ),
+    )
+    run.add_argument(
+        "--device",
+        default=None,
+        choices=["auto", "cpu", "cuda"],
+        help="Inference device. Overrides runtime.device. auto uses CUDA when available, else CPU.",
     )
     return parser
 
@@ -121,6 +157,11 @@ def command_run(args: argparse.Namespace) -> int:
         video_path=args.video,
         start_sec=args.start,
         duration_sec=args.duration,
+        model=args.model,
+        frame_stride=args.frame_stride,
+        max_frames=args.max_frames,
+        save_annotated=args.save_annotated,
+        device=args.device,
     )
     validate_config(config, require_video=True)
     run_dir = Path(args.output) if args.output else None
@@ -151,7 +192,18 @@ def format_run_summary(manifest: RunManifest) -> str:
         else:
             elapsed = f"{stage.elapsed_sec:.6f}s"
         lines.append(f"  {stage.name}: {stage.status} ({elapsed})")
+        metrics = stage.metrics or {}
+        if "frames_processed" in metrics:
+            lines.append(
+                "    "
+                f"frames={metrics.get('frames_processed')} "
+                f"detections={metrics.get('total_detections')} "
+                f"device={metrics.get('device_used')} "
+                f"fp16={metrics.get('fp16_used')} "
+                f"model={metrics.get('model')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
+    lines.append("note: detect status succeeded means player and ball detection completed.")
     return "\n".join(lines)
 
 

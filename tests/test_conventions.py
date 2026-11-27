@@ -12,20 +12,66 @@ import tomllib
 from tests.conftest import REPO_ROOT
 
 MEDIA_SUFFIXES = {".mp4", ".mov", ".mkv", ".avi", ".ts", ".pt", ".pth", ".onnx", ".weights"}
-SKIP_PARTS = {".git", ".venv", "venv", ".pytest_cache", "__pycache__", ".mypy_cache"}
+# Directories git ignores, plus caches. A local weights/yolo11s.pt must not fail this test.
+IGNORED_DIR_NAMES = {
+    ".git",
+    ".venv",
+    "venv",
+    "env",
+    ".pytest_cache",
+    "__pycache__",
+    ".mypy_cache",
+    ".ruff_cache",
+    "weights",
+    "checkpoints",
+    "outputs",
+    "data",
+    "datasets",
+    "videos",
+}
 HARDCODED_MEDIA = re.compile(
     r"(?i)([a-z]:[\\/][^\s'\"]+\.(?:mp4|mov|mkv|avi|ts)\b|/(?:users|home)/[^\s'\"]+\.(?:mp4|mov|mkv|avi|ts)\b)"
 )
 ML_ROOTS = {"torch", "cv2", "ultralytics"}
 
 
-def _tracked_files():
+def _git_ls_files():
+    completed = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+    )
+    raw = completed.stdout.decode("utf-8", errors="surrogateescape")
+    for relative in raw.split("\0"):
+        if not relative:
+            continue
+        path = REPO_ROOT / relative
+        if path.is_file():
+            yield path
+
+
+def _walk_ignoring_local_caches():
     for path in REPO_ROOT.rglob("*"):
         if not path.is_file():
             continue
-        if SKIP_PARTS.intersection(path.relative_to(REPO_ROOT).parts):
+        if IGNORED_DIR_NAMES.intersection(path.relative_to(REPO_ROOT).parts):
             continue
         yield path
+
+
+def _tracked_files():
+    """Yield files that are part of the repository, not local caches.
+
+    ``git ls-files`` is the source of truth so a gitignored ``weights/*.pt``
+    download does not look like a committed weight. If git itself cannot be
+    run, fall back to skipping the ignored directory names.
+    """
+
+    try:
+        yield from _git_ls_files()
+    except (OSError, subprocess.CalledProcessError):
+        yield from _walk_ignoring_local_caches()
 
 
 def test_repository_does_not_contain_media_or_weights():
@@ -35,6 +81,27 @@ def test_repository_does_not_contain_media_or_weights():
         if path.suffix.lower() in MEDIA_SUFFIXES
     ]
     assert found == []
+
+
+def test_local_gitignored_weights_do_not_fail_the_media_check():
+    weights = REPO_ROOT / "weights"
+    created_dir = not weights.exists()
+    weights.mkdir(exist_ok=True)
+    dummy = weights / "dummy.pt"
+    dummy.write_bytes(b"not-a-real-weight")
+    try:
+        found = [
+            str(path.relative_to(REPO_ROOT))
+            for path in _tracked_files()
+            if path.suffix.lower() in MEDIA_SUFFIXES
+        ]
+        assert dummy.is_file()
+        assert "weights/dummy.pt" not in found
+        assert found == []
+    finally:
+        dummy.unlink(missing_ok=True)
+        if created_dir:
+            weights.rmdir()
 
 
 def test_source_and_config_have_no_hardcoded_video_paths():
@@ -75,7 +142,8 @@ def test_importing_the_package_does_not_load_ml_stacks():
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
     code = (
-        "import football_ai.cli, football_ai.detection.stage, football_ai.pipeline, sys\n"
+        "import football_ai.cli, football_ai.detection.stage, "
+        "football_ai.tracking.stage, football_ai.pipeline, sys\n"
         "bad = [name for name in ('torch', 'cv2', 'ultralytics') if name in sys.modules]\n"
         "raise SystemExit('loaded ' + ','.join(bad) if bad else 0)\n"
     )
@@ -102,6 +170,7 @@ def test_project_metadata_declares_cli_and_lightweight_dependencies():
     assert project["scripts"]["football-ai"] == "football_ai.cli:main"
     dependencies = project["dependencies"]
     assert any(item.lower().startswith("pyyaml") for item in dependencies)
+    assert any(item.lower().startswith("numpy") for item in dependencies)
     blob = " ".join(dependencies).lower()
     assert "torch" not in blob
     assert "ultralytics" not in blob

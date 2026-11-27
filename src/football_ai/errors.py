@@ -47,6 +47,10 @@ class MissingDependencyError(DetectionError):
     """An optional ML package required for detection is not installed."""
 
 
+class TrackingError(FootballAIError):
+    """Tracking could not read detections, frames, or write tracks."""
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

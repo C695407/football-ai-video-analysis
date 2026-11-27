@@ -12,7 +12,8 @@
 | [COSMIC-DAWN-PH/football-analysis](https://github.com/COSMIC-DAWN-PH/football-analysis) 及上游 [mradovic38/football-analysis](https://github.com/mradovic38/football-analysis) | MIT（代码） | **已选定的主分析底座**；阶段 0 只作设计参考，**不拷贝**其源码 | 已有热力图与战术摘要，较适合个人项目先起步。以后引入代码时须保留版权与许可声明 |
 | Ultralytics YOLO（`ultralytics`） | AGPL-3.0 | 阶段 2 检测后端，仅作为可选依赖 `[project.optional-dependencies] ml`。基础安装和单元测试不导入它 | 未拷贝其源码，只在运行时调用库 API。若公开分发本项目或提供网络服务，AGPL 可能要求开放相应源码。个人非商业使用符合当前台账前提；商用或公开发布前必须重新评估，必要时更换检测器 |
 | PyTorch（`torch`） | BSD-3-Clause | 可选依赖 `ml`，供 Ultralytics 推理以及 CUDA / CPU 选择。基础安装不依赖 | 不把 CUDA 运行库或轮子打进仓库。RTX 5060 需要用户自行安装与驱动匹配的 CUDA 版 torch；没有 CUDA 时检测自动改走 CPU |
-| OpenCV（`opencv-python-headless`） | Apache-2.0（OpenCV 主体）/ MIT 或 BSD（wheel 内部分第三方组件） | 可选依赖 `ml`。用 `cv2.VideoCapture` 读帧，并在需要时写出标注预览。无 GUI | 不引入带 GUI 的 `opencv-python`。未拷贝 OpenCV 源码。Windows 上的非 ASCII 路径由本仓库自己的打开逻辑处理，不借用其他项目的读取代码 |
+| OpenCV（`opencv-python-headless`） | Apache-2.0（OpenCV 主体）/ MIT 或 BSD（wheel 内部分第三方组件） | 可选依赖 `ml`。用 `cv2.VideoCapture` 读帧，并在需要时写出检测或追踪标注预览。无 GUI | 不引入带 GUI 的 `opencv-python`。未拷贝 OpenCV 源码。Windows 上的非 ASCII 路径由本仓库自己的打开逻辑处理，不借用其他项目的读取代码。追踪在没有 OpenCV 时仍可根据 `detections.jsonl` 做镜头内关联 |
+| NumPy | BSD-3-Clause | 基础依赖。镜头内运动状态、HSV 直方图、两队颜色聚类 | 不引入 SciPy、lap、filterpy，也不下载 Re-ID 权重。颜色特征是本仓库自己的实现 |
 | [mkoshkina/jersey-number-pipeline](https://github.com/mkoshkina/jersey-number-pipeline) | CC BY-NC 3.0 | **计划中的球衣号码模块**；个人非商用可用 | **不可用于商业用途**。商用前必须更换方案。另：有来源称 Yerdana 相关号码识别准确率为 93.04%，该数字**未经本项目核实**，不得当作已验收指标 |
 
 ### 仅可参考、禁止拷贝（无 LICENSE 或不作为依赖引入）
@@ -23,6 +24,8 @@
 - [Khoagoodkid/soccer-player-detection](https://github.com/Khoagoodkid/soccer-player-detection)（无 LICENSE）
 - [abdullahtarek/football_analysis](https://github.com/abdullahtarek/football_analysis)（教程仓，不采用）
 - [oliveraw/soccernet-jersey-number-recognition](https://github.com/oliveraw/soccernet-jersey-number-recognition)（无清晰可拷贝许可，仅可参考）
+
+阶段 3 的镜头内关联采用 ByteTrack 论文里的两阶段思路（先高置信度，再低置信度），代码是本仓库原创实现，没有把 ByteTrack、BoT-SORT 或上表无许可证仓库的源码复制进来。跨镜头关联默认使用上衣颜色直方图，深度 Re-ID 只留了可替换接口，不附带模型权重。
 
 ## 二、模型权重
 

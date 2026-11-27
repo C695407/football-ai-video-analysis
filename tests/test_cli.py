@@ -162,6 +162,7 @@ def test_run_cli_overrides_detection_settings(
             seen["stride"] = context.config.detection.frame_stride
             seen["max_frames"] = context.config.detection.max_frames
             seen["annotated"] = context.config.detection.save_annotated_video
+            seen["track_annotated"] = context.config.tracking.save_annotated_video
             seen["device"] = context.config.runtime.device
             return StageOutcome(STATUS_SUCCEEDED, "captured overrides")
 
@@ -198,6 +199,7 @@ def test_run_cli_overrides_detection_settings(
         "stride": 4,
         "max_frames": 3,
         "annotated": True,
+        "track_annotated": True,
         "device": "cpu",
     }
     manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))

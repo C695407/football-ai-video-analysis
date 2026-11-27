@@ -9,10 +9,12 @@ description = "AI analysis system for broadcast football match videos"
 readme = "README.md"
 requires-python = ">=3.11"
 # The base install stays free of PyTorch, Ultralytics, and OpenCV so unit tests
-# run without a GPU. Video probing still uses ffprobe/ffmpeg on PATH.
-# Detection imports those libraries only when the ml extra is installed.
+# run without a GPU. NumPy is used by tracking and the color features.
+# Video probing still uses ffprobe/ffmpeg on PATH.
+# Detection imports torch, ultralytics, and cv2 only when the ml extra is installed.
 dependencies = [
     "PyYAML>=6.0",
+    "numpy>=1.24",
 ]
 
 [project.optional-dependencies]

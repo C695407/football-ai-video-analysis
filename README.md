@@ -13,13 +13,12 @@
 - 球员热力图
 - 比赛数据分析报告
 
-## 当前状态（阶段 2：球员与足球目标检测）
+## 当前状态（阶段 3：球员追踪、切镜头检测与跨镜头外观关联）
 
-阶段 1 的输入探测、运行配置和产物契约仍然是入口。阶段 2 在此之上实现 **detect**：对任意转播视频做球员与足球检测，并把每一帧的结果写入 `detections.jsonl`。
+阶段 1 的输入探测和运行目录、阶段 2 的 **detect** 仍然是入口。阶段 3 实现 **track**：在一个镜头内做多目标追踪，检测转播切镜头，并用轻量外观把同一名球员在切镜头之后连成稳定的 `entity_id`。
 
 尚未实现，启用后仍记为 `not_implemented`：
 
-- 跨镜头追踪
 - 球衣号码识别
 - 球场标定（米制）
 - 跑动距离、速度与冲刺
@@ -32,14 +31,15 @@
 - `football-ai probe`：用 ffprobe 读取封装、时长、分辨率、帧率、帧数、视频/音频编码和文件大小
 - `football-ai run`：校验配置、探测视频、运行已启用的阶段，并写出统一的运行目录
 - `detect`：按批读取帧，用可替换的检测器输出球员 / 门将 / 裁判 / 足球框；默认后端是 Ultralytics
+- `track`：镜头内恒速追踪、切镜头检测、跨镜头球衣颜色关联，写出 `tracks.jsonl`
 - `extract_clip`：用 ffmpeg 剪切时间窗，不修改源视频
 
 ## 环境
 
 - Python 3.11 或更高版本（推荐 3.12）
 - ffmpeg 与 ffprobe 在 `PATH` 中。未安装时，探测和剪切会给出明确的安装提示
-- 基础运行依赖只有 PyYAML。测试额外需要 pytest
-- 真正跑检测时再安装可选的 `ml` 额外依赖（Ultralytics、PyTorch、OpenCV headless）。不装也能跑通单元测试和 `probe`
+- 基础运行依赖是 PyYAML 和 NumPy。测试额外需要 pytest
+- 真正跑检测、读视频帧或写标注预览时再安装可选的 `ml` 额外依赖（Ultralytics、PyTorch、OpenCV headless）。不装也能跑通单元测试、`probe`，以及只根据 `detections.jsonl` 做的追踪
 
 ```powershell
 python -m venv .venv
@@ -84,7 +84,7 @@ football-ai run --video <video_path> --save-annotated --device auto
 football-ai run --video <video_path> --device cpu --frame-stride 5 --max-frames 50
 ```
 
-`--model` 覆盖 `detection.model`。若 `detection.weights_dir`（默认 `weights/`）里已有同名文件，就用本地文件；否则把名字交给 Ultralytics 解析（官方 `yolo11s.pt` 可能在第一次运行时下载到本机缓存，不会写进 Git）。`--frame-stride` 是窗口内每隔多少帧检测一次，`--max-frames` 是最多处理多少帧。`--save-annotated` 在运行目录里额外写出 `annotated_detections.mp4`。`--device` 为 `auto`、`cpu` 或 `cuda`。
+`--model` 覆盖 `detection.model`。若 `detection.weights_dir`（默认 `weights/`）里已有同名文件，就用本地文件；否则把名字交给 Ultralytics 解析（官方 `yolo11s.pt` 可能在第一次运行时下载到本机缓存，不会写进 Git）。`--frame-stride` 是窗口内每隔多少帧检测一次，`--max-frames` 是最多处理多少帧。`--save-annotated` 在运行目录里额外写出 `annotated_detections.mp4` 和 `annotated_tracks.mp4`。`--device` 为 `auto`、`cpu` 或 `cuda`。
 
 也可以不安装脚本，直接用模块入口：
 
@@ -98,7 +98,7 @@ python -m football_ai run --video <video_path>
 - `--output` 是这一次运行的目录。省略时使用 `outputs/<run_id>/`。
 - 省略 `--config` 时，如果当前目录有 `configs/default.yaml` 就加载它，否则使用与该文件相同的内置默认值。
 
-`detect` 完成后状态是 `succeeded`（检测已完成）。追踪、号码、标定、指标和报告仍是 `not_implemented`。配置里关掉的阶段是 `skipped`。状态、耗时和检测统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 额外依赖、配置无效、输出目录非空、检测阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect` 设为 `false`。
+`detect` 和 `track` 完成后状态是 `succeeded`。号码、标定、指标和报告仍是 `not_implemented`。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect` 和 `stages.track` 设为 `false`。
 
 ## 运行目录
 
@@ -107,10 +107,11 @@ outputs/<run_id>/
 ├── run_manifest.json      # 配置、时间窗、各阶段状态与耗时
 ├── video_meta.json        # ffprobe 得到的视频元数据
 ├── detections.jsonl       # 每个处理过的帧一行检测结果
-├── tracks.jsonl           # 逐条轨迹点（追踪阶段仍为空文件）
+├── tracks.jsonl           # 每个处理过的帧一行轨迹（含 shot_id 与 entity_id）
 ├── metrics_summary.json   # 米 / 米每秒的指标摘要（指标阶段仍只初始化）
 ├── players_summary.csv    # 球员汇总表头（指标阶段没有数据行）
-└── annotated_detections.mp4   # 仅当保存标注视频时出现
+├── annotated_detections.mp4   # 仅当保存标注视频时出现
+└── annotated_tracks.mp4       # 仅当保存标注视频时出现
 ```
 
 `detections.jsonl` 的每一行是一帧，框坐标是像素：
@@ -121,7 +122,21 @@ outputs/<run_id>/
 
 `frame_idx` 是源视频里的帧号。没有目标的帧也会写一行，`detections` 为空数组。`class_id` 是模型自己的类别编号，`class_name` 是 `class_map` 映射之后的名字。
 
-`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。阶段本身的 `status` 为 `succeeded` 表示这一阶段已完成。
+`tracks.jsonl` 的每一行是同一帧上的轨迹。`track_id` 只在一个镜头内连续；切镜头后空间关联会断开，避免用像素 IoU 把两个机位粘成一条轨迹。`entity_id` 是跨镜头身份，`shot_id` 从 0 起、每次切镜头加 1。`team_id` 为 `0`、`1` 或 `null`（裁判、球、颜色不足时）。
+
+```json
+{"frame_idx": 25, "timestamp_sec": 1.0, "shot_id": 0, "tracks": [{"track_id": 1, "entity_id": 1, "class_name": "player", "team_id": 0, "bbox_xyxy": [10.0, 20.0, 40.0, 80.0], "confidence": 0.9}]}
+```
+
+追踪做三件事，都不下载权重，也不写死某一场比赛的路径或分辨率：
+
+- **镜头内**：恒速状态加 IoU。先匹配高置信度框，再用低置信度框补上被挡住的轨迹，`track_buffer` 帧内的短暂遮挡沿用同一个 `track_id`。`player` / `goalkeeper` / `referee` 共用人员池，`ball` 单独成池，所以球员和球不会串 id。
+- **切镜头**：相邻帧的 HSV 直方图若 Bhattacharyya 距离达到 `shot_cut_hist_thresh`，且距离上一次切镜头至少 `shot_cut_min_gap_frames` 帧，就判定为新镜头。读不到帧时不猜测切镜头。
+- **跨镜头**：`ColorHistogramExtractor` 取上半身 HSV 色调（能分出草地时会把绿色背景遮掉）。`AppearanceExtractor` 协议留给以后的深度 Re-ID。两队球衣颜色聚类得到 `team_id`，只在同一队里做外观匹配。同一镜头里同时出现的两名球员不会被并成一个 `entity_id`。
+
+读不到视频帧时（例如单元测试里只有 `detections.jsonl`，或未安装 OpenCV），追踪仍会完成：没有切镜头，每条 `track_id` 保留自己的 `entity_id`。要画 `annotated_tracks.mp4` 就必须能读到帧，画面上标 `E<entity_id>/T<track_id>`、队伍颜色和 `shot_id`。
+
+`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成。
 
 `outputs/` 已在 `.gitignore` 中。不要提交视频、权重或数据集。
 
@@ -151,7 +166,20 @@ outputs/<run_id>/
 | `detection.max_frames` | `null` | 最多处理多少帧；`null` 表示不额外截断 |
 | `detection.save_annotated_video` | `false` | 为 true 时写出 `annotated_detections.mp4` |
 | `detection.class_map` | 见配置文件 | COCO 的 `person`→`player`、`sports ball`→`ball`，以及自定义的 `player` / `goalkeeper` / `referee` / `ball` |
-| `stages.*` | `true` | `detect` 会运行；其余阶段仍是 `not_implemented` |
+| `tracking.track_high_thresh` | `0.5` | 第一阶段关联的高置信度 |
+| `tracking.track_low_thresh` | `0.1` | 低于此值的框丢弃；介于低和高之间的框只用于补关联 |
+| `tracking.new_track_thresh` | `0.55` | 未匹配的高置信度框至少要达到此值才新建轨迹 |
+| `tracking.match_thresh` | `0.3` | 接受匹配所需的最小 IoU |
+| `tracking.track_buffer` | `30` | 遮挡后仍保留轨迹的源帧数 |
+| `tracking.shot_cut_enabled` | `true` | 用相邻帧直方图检测切镜头 |
+| `tracking.shot_cut_hist_thresh` | `0.45` | Bhattacharyya 距离达到此值视为切镜头 |
+| `tracking.shot_cut_min_gap_frames` | `10` | 两次切镜头之间至少间隔的源帧数 |
+| `tracking.reid_enabled` | `true` | 跨镜头外观关联 |
+| `tracking.reid_similarity_thresh` | `0.72` | 余弦相似度达到此值才连成同一个 `entity_id` |
+| `tracking.team_clustering_enabled` | `true` | 按球衣颜色分成两队后再关联 |
+| `tracking.max_reid_gallery_per_track` | `5` | 每条轨迹保留的外观样本数 |
+| `tracking.save_annotated_video` | `false` | 为 true 时写出 `annotated_tracks.mp4` |
+| `stages.*` | `true` | `detect` 与 `track` 会运行；号码、标定、指标、报告仍是 `not_implemented` |
 
 ## 库接口
 
@@ -194,6 +222,7 @@ outputs/<run_id>/
 │   ├── config.py
 │   ├── io.py
 │   ├── detection/
+│   ├── tracking/
 │   ├── pipeline.py
 │   ├── schemas.py
 │   └── video/
@@ -202,4 +231,4 @@ outputs/<run_id>/
 
 ## 许可证与范围
 
-实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。基础安装不依赖 PyTorch；只有安装 `ml` 额外依赖后才会加载模型。
+实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。基础安装不依赖 PyTorch；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧。

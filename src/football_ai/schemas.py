@@ -228,6 +228,110 @@ class FrameDetections:
 
 
 @dataclass(frozen=True)
+class TrackBox:
+    """One tracked object inside a ``tracks.jsonl`` frame.
+
+    ``bbox_xyxy`` is image pixels. ``track_id`` is the within-shot id.
+    ``entity_id`` is stable across shot cuts when appearance links the same
+    person. ``team_id`` is ``0``, ``1``, or ``None`` (referee, ball, or unknown).
+    """
+
+    track_id: int
+    entity_id: int
+    class_name: str
+    bbox_xyxy: tuple[float, float, float, float]
+    confidence: float
+    team_id: int | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.track_id, bool) or not isinstance(self.track_id, int) or self.track_id < 0:
+            raise ValueError(f"track_id must be an integer >= 0, got {self.track_id!r}.")
+        if isinstance(self.entity_id, bool) or not isinstance(self.entity_id, int) or self.entity_id < 0:
+            raise ValueError(f"entity_id must be an integer >= 0, got {self.entity_id!r}.")
+        if not isinstance(self.class_name, str) or not self.class_name.strip():
+            raise ValueError(f"class_name must be a non-empty string, got {self.class_name!r}.")
+        box = self.bbox_xyxy
+        if isinstance(box, (str, bytes)) or not isinstance(box, (tuple, list)) or len(box) != 4:
+            raise ValueError(
+                "bbox_xyxy must be four pixel coordinates [x1, y1, x2, y2], "
+                f"got {box!r}."
+            )
+        coords: list[float] = []
+        for value in box:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"bbox_xyxy values must be pixel coordinates, got {value!r}.")
+            coords.append(float(value))
+        x1, y1, x2, y2 = coords
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(
+                "Track box must have positive width and height in image pixels "
+                f"(bbox_xyxy={[x1, y1, x2, y2]})."
+            )
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)):
+            raise ValueError(f"confidence must be a number in [0, 1], got {self.confidence!r}.")
+        confidence = float(self.confidence)
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError(f"confidence must be between 0 and 1, got {self.confidence}.")
+        team_id = self.team_id
+        if team_id is not None and (
+            isinstance(team_id, bool) or not isinstance(team_id, int) or team_id < 0
+        ):
+            raise ValueError(f"team_id must be an integer >= 0 or null, got {team_id!r}.")
+        object.__setattr__(self, "bbox_xyxy", (x1, y1, x2, y2))
+        object.__setattr__(self, "confidence", confidence)
+        object.__setattr__(self, "class_name", self.class_name.strip())
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "track_id": self.track_id,
+            "entity_id": self.entity_id,
+            "class_name": self.class_name,
+            "team_id": self.team_id,
+            "bbox_xyxy": list(self.bbox_xyxy),
+            "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
+class FrameTracks:
+    """Tracks for one processed frame, one line of ``tracks.jsonl``.
+
+    ``shot_id`` increments when a broadcast cut starts a new camera shot.
+    ``frame_idx`` is the source-video frame index. A processed frame is written
+    even when ``tracks`` is empty.
+    """
+
+    frame_idx: int
+    timestamp_sec: float
+    shot_id: int
+    tracks: tuple[TrackBox, ...] = ()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.frame_idx, bool) or not isinstance(self.frame_idx, int) or self.frame_idx < 0:
+            raise ValueError(f"frame_idx must be an integer >= 0, got {self.frame_idx!r}.")
+        if isinstance(self.timestamp_sec, bool) or not isinstance(self.timestamp_sec, (int, float)):
+            raise ValueError(f"timestamp_sec must be a number >= 0, got {self.timestamp_sec!r}.")
+        if self.timestamp_sec < 0:
+            raise ValueError(f"timestamp_sec must be >= 0, got {self.timestamp_sec}.")
+        if isinstance(self.shot_id, bool) or not isinstance(self.shot_id, int) or self.shot_id < 0:
+            raise ValueError(f"shot_id must be an integer >= 0, got {self.shot_id!r}.")
+        boxes = tuple(self.tracks)
+        for box in boxes:
+            if not isinstance(box, TrackBox):
+                raise TypeError(f"tracks must contain TrackBox values, got {type(box)!r}.")
+        object.__setattr__(self, "timestamp_sec", float(self.timestamp_sec))
+        object.__setattr__(self, "tracks", boxes)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "frame_idx": self.frame_idx,
+            "timestamp_sec": self.timestamp_sec,
+            "shot_id": self.shot_id,
+            "tracks": [box.to_dict() for box in self.tracks],
+        }
+
+
+@dataclass(frozen=True)
 class TrackPoint:
     """One point on a track.
 

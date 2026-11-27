@@ -26,7 +26,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Probe a broadcast football video and run match analysis. "
             "Pass any MP4, MOV, MKV, AVI, or TS path at runtime. "
-            "The detect stage loads a model only when stages.detect is true and the ml extra is installed."
+            "The detect stage loads a model only when stages.detect is true and the ml extra is installed. "
+            "The track stage associates detections within a shot and across camera cuts."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -108,8 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=None,
         help=(
-            "Write annotated_detections.mp4 into the run directory. "
-            "Overrides detection.save_annotated_video when passed."
+            "Write annotated_detections.mp4 and annotated_tracks.mp4 into the run directory. "
+            "Overrides detection.save_annotated_video and tracking.save_annotated_video when passed."
         ),
     )
     run.add_argument(
@@ -193,7 +194,7 @@ def format_run_summary(manifest: RunManifest) -> str:
             elapsed = f"{stage.elapsed_sec:.6f}s"
         lines.append(f"  {stage.name}: {stage.status} ({elapsed})")
         metrics = stage.metrics or {}
-        if "frames_processed" in metrics:
+        if stage.name == "detect" and "frames_processed" in metrics:
             lines.append(
                 "    "
                 f"frames={metrics.get('frames_processed')} "
@@ -202,8 +203,20 @@ def format_run_summary(manifest: RunManifest) -> str:
                 f"fp16={metrics.get('fp16_used')} "
                 f"model={metrics.get('model')}"
             )
+        elif stage.name == "track" and "frames_processed" in metrics:
+            lines.append(
+                "    "
+                f"frames={metrics.get('frames_processed')} "
+                f"tracks={metrics.get('total_tracks')} "
+                f"track_ids={metrics.get('unique_track_ids')} "
+                f"entities={metrics.get('unique_entity_ids')} "
+                f"shot_cuts={metrics.get('shot_cuts_detected')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
     lines.append("note: detect status succeeded means player and ball detection completed.")
+    lines.append(
+        "note: track status succeeded means within-shot tracking and cross-shot association completed."
+    )
     return "\n".join(lines)
 
 

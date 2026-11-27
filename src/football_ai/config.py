@@ -30,7 +30,7 @@ DEFAULT_CLASS_MAP: dict[str, str] = {
     "ball": "ball",
 }
 
-_TOP_LEVEL_KEYS = frozenset({"input", "output", "runtime", "stages", "detection"})
+_TOP_LEVEL_KEYS = frozenset({"input", "output", "runtime", "stages", "detection", "tracking"})
 _INPUT_KEYS = frozenset({"video_path", "start_sec", "duration_sec"})
 _OUTPUT_KEYS = frozenset({"directory"})
 _RUNTIME_KEYS = frozenset({"device", "fp16", "max_vram_gb"})
@@ -48,6 +48,23 @@ _DETECTION_KEYS = frozenset(
         "max_frames",
         "save_annotated_video",
         "class_map",
+    }
+)
+_TRACKING_KEYS = frozenset(
+    {
+        "track_high_thresh",
+        "track_low_thresh",
+        "new_track_thresh",
+        "match_thresh",
+        "track_buffer",
+        "shot_cut_enabled",
+        "shot_cut_hist_thresh",
+        "shot_cut_min_gap_frames",
+        "reid_enabled",
+        "reid_similarity_thresh",
+        "team_clustering_enabled",
+        "max_reid_gallery_per_track",
+        "save_annotated_video",
     }
 )
 
@@ -106,6 +123,31 @@ class DetectionConfig:
 
 
 @dataclass(frozen=True)
+class TrackingConfig:
+    """Within-shot tracking, shot cuts, and cross-shot appearance.
+
+    Thresholds are not tied to one video. ``track_buffer`` is a count of
+    source frames, so a short occlusion keeps the same ``track_id``. Shot-cut
+    and Re-ID settings are used only when the corresponding flag is true.
+    ``save_annotated_video`` writes ``annotated_tracks.mp4`` beside the run.
+    """
+
+    track_high_thresh: float = 0.5
+    track_low_thresh: float = 0.1
+    new_track_thresh: float = 0.55
+    match_thresh: float = 0.3
+    track_buffer: int = 30
+    shot_cut_enabled: bool = True
+    shot_cut_hist_thresh: float = 0.45
+    shot_cut_min_gap_frames: int = 10
+    reid_enabled: bool = True
+    reid_similarity_thresh: float = 0.72
+    team_clustering_enabled: bool = True
+    max_reid_gallery_per_track: int = 5
+    save_annotated_video: bool = False
+
+
+@dataclass(frozen=True)
 class StageToggles:
     """Which later-phase stages a run should attempt."""
 
@@ -131,6 +173,7 @@ class RunConfig:
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     stages: StageToggles = field(default_factory=StageToggles)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
+    tracking: TrackingConfig = field(default_factory=TrackingConfig)
 
 
 def default_config() -> RunConfig:
@@ -185,6 +228,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     runtime_data = _section(data, "runtime", _RUNTIME_KEYS)
     stage_data = _section(data, "stages", _STAGE_KEYS)
     detection_data = _section(data, "detection", _DETECTION_KEYS)
+    tracking_data = _section(data, "tracking", _TRACKING_KEYS)
 
     input_config = base.input
     if "video_path" in input_data:
@@ -227,12 +271,14 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
             stage_values[name] = _as_bool(stage_data[name], f"stages.{name}")
     stages = StageToggles(**stage_values)
     detection_config = _detection_from_section(base.detection, detection_data)
+    tracking_config = _tracking_from_section(base.tracking, tracking_data)
     return RunConfig(
         input=input_config,
         output=output_config,
         runtime=runtime_config,
         stages=stages,
         detection=detection_config,
+        tracking=tracking_config,
     )
 
 
@@ -282,15 +328,18 @@ def apply_cli_overrides(
             detection_config,
             max_frames=_as_positive_int(max_frames, "--max-frames"),
         )
+    tracking_config = config.tracking
     if save_annotated is not None:
         if not isinstance(save_annotated, bool):
             raise ConfigError(f"--save-annotated must be a boolean, got {save_annotated!r}.")
         detection_config = replace(detection_config, save_annotated_video=save_annotated)
+        tracking_config = replace(tracking_config, save_annotated_video=save_annotated)
     return replace(
         config,
         input=input_config,
         runtime=runtime_config,
         detection=detection_config,
+        tracking=tracking_config,
     )
 
 
@@ -333,6 +382,7 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
     if not str(config.output.directory).strip():
         raise ConfigError("output.directory must not be empty.")
     _validate_detection(config.detection)
+    _validate_tracking(config.tracking)
 
 
 def resolve_config_path(explicit: str | None, *, cwd: Path | None = None) -> Path | None:
@@ -480,6 +530,126 @@ def _validate_detection(detection: DetectionConfig) -> None:
     _as_class_map(detection.class_map)
 
 
+def _tracking_from_section(base: TrackingConfig, data: dict[str, object]) -> TrackingConfig:
+    config = base
+    if "track_high_thresh" in data:
+        config = replace(
+            config,
+            track_high_thresh=_as_unit_interval(data["track_high_thresh"], "tracking.track_high_thresh"),
+        )
+    if "track_low_thresh" in data:
+        config = replace(
+            config,
+            track_low_thresh=_as_unit_interval(data["track_low_thresh"], "tracking.track_low_thresh"),
+        )
+    if "new_track_thresh" in data:
+        config = replace(
+            config,
+            new_track_thresh=_as_unit_interval(data["new_track_thresh"], "tracking.new_track_thresh"),
+        )
+    if "match_thresh" in data:
+        config = replace(
+            config,
+            match_thresh=_as_unit_interval(data["match_thresh"], "tracking.match_thresh"),
+        )
+    if "track_buffer" in data:
+        config = replace(
+            config,
+            track_buffer=_as_non_negative_int(data["track_buffer"], "tracking.track_buffer"),
+        )
+    if "shot_cut_enabled" in data:
+        config = replace(
+            config,
+            shot_cut_enabled=_as_bool(data["shot_cut_enabled"], "tracking.shot_cut_enabled"),
+        )
+    if "shot_cut_hist_thresh" in data:
+        config = replace(
+            config,
+            shot_cut_hist_thresh=_as_unit_interval(
+                data["shot_cut_hist_thresh"],
+                "tracking.shot_cut_hist_thresh",
+            ),
+        )
+    if "shot_cut_min_gap_frames" in data:
+        config = replace(
+            config,
+            shot_cut_min_gap_frames=_as_positive_int(
+                data["shot_cut_min_gap_frames"],
+                "tracking.shot_cut_min_gap_frames",
+            ),
+        )
+    if "reid_enabled" in data:
+        config = replace(config, reid_enabled=_as_bool(data["reid_enabled"], "tracking.reid_enabled"))
+    if "reid_similarity_thresh" in data:
+        config = replace(
+            config,
+            reid_similarity_thresh=_as_unit_interval(
+                data["reid_similarity_thresh"],
+                "tracking.reid_similarity_thresh",
+            ),
+        )
+    if "team_clustering_enabled" in data:
+        config = replace(
+            config,
+            team_clustering_enabled=_as_bool(
+                data["team_clustering_enabled"],
+                "tracking.team_clustering_enabled",
+            ),
+        )
+    if "max_reid_gallery_per_track" in data:
+        config = replace(
+            config,
+            max_reid_gallery_per_track=_as_positive_int(
+                data["max_reid_gallery_per_track"],
+                "tracking.max_reid_gallery_per_track",
+            ),
+        )
+    if "save_annotated_video" in data:
+        config = replace(
+            config,
+            save_annotated_video=_as_bool(data["save_annotated_video"], "tracking.save_annotated_video"),
+        )
+    return config
+
+
+def _validate_tracking(tracking: TrackingConfig) -> None:
+    _as_unit_interval(tracking.track_high_thresh, "tracking.track_high_thresh")
+    _as_unit_interval(tracking.track_low_thresh, "tracking.track_low_thresh")
+    _as_unit_interval(tracking.new_track_thresh, "tracking.new_track_thresh")
+    match_thresh = _as_unit_interval(tracking.match_thresh, "tracking.match_thresh")
+    if match_thresh <= 0:
+        raise ConfigError(
+            "tracking.match_thresh must be > 0 and <= 1, "
+            f"got {tracking.match_thresh}. It is the minimum IoU that links a box to a track."
+        )
+    if tracking.track_low_thresh > tracking.track_high_thresh:
+        raise ConfigError(
+            "tracking.track_low_thresh must be <= tracking.track_high_thresh, "
+            f"got low={tracking.track_low_thresh} and high={tracking.track_high_thresh}."
+        )
+    _as_non_negative_int(tracking.track_buffer, "tracking.track_buffer")
+    if not isinstance(tracking.shot_cut_enabled, bool):
+        raise ConfigError(
+            f"tracking.shot_cut_enabled must be a boolean, got {tracking.shot_cut_enabled!r}."
+        )
+    _as_unit_interval(tracking.shot_cut_hist_thresh, "tracking.shot_cut_hist_thresh")
+    _as_positive_int(tracking.shot_cut_min_gap_frames, "tracking.shot_cut_min_gap_frames")
+    if not isinstance(tracking.reid_enabled, bool):
+        raise ConfigError(f"tracking.reid_enabled must be a boolean, got {tracking.reid_enabled!r}.")
+    _as_unit_interval(tracking.reid_similarity_thresh, "tracking.reid_similarity_thresh")
+    if not isinstance(tracking.team_clustering_enabled, bool):
+        raise ConfigError(
+            "tracking.team_clustering_enabled must be a boolean, "
+            f"got {tracking.team_clustering_enabled!r}."
+        )
+    _as_positive_int(tracking.max_reid_gallery_per_track, "tracking.max_reid_gallery_per_track")
+    if not isinstance(tracking.save_annotated_video, bool):
+        raise ConfigError(
+            "tracking.save_annotated_video must be a boolean, "
+            f"got {tracking.save_annotated_video!r}."
+        )
+
+
 def _as_class_map(value: object) -> dict[str, str]:
     if not isinstance(value, dict) or not value:
         raise ConfigError(
@@ -535,6 +705,14 @@ def _as_positive_int(value: object, label: str) -> int:
         raise ConfigError(f"{label} must be an integer >= 1, got {value!r}.")
     if value < 1:
         raise ConfigError(f"{label} must be >= 1, got {value}.")
+    return value
+
+
+def _as_non_negative_int(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{label} must be an integer >= 0, got {value!r}.")
+    if value < 0:
+        raise ConfigError(f"{label} must be >= 0, got {value}.")
     return value
 
 

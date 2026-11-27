@@ -42,6 +42,19 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.detection.class_map["goalkeeper"] == "goalkeeper"
     assert config.detection.class_map["referee"] == "referee"
     assert config.detection.class_map["ball"] == "ball"
+    assert config.tracking.track_high_thresh == 0.5
+    assert config.tracking.track_low_thresh == 0.1
+    assert config.tracking.new_track_thresh == 0.55
+    assert config.tracking.match_thresh == 0.3
+    assert config.tracking.track_buffer == 30
+    assert config.tracking.shot_cut_enabled is True
+    assert config.tracking.shot_cut_hist_thresh == 0.45
+    assert config.tracking.shot_cut_min_gap_frames == 10
+    assert config.tracking.reid_enabled is True
+    assert config.tracking.reid_similarity_thresh == 0.72
+    assert config.tracking.team_clustering_enabled is True
+    assert config.tracking.max_reid_gallery_per_track == 5
+    assert config.tracking.save_annotated_video is False
     assert config.stages.detect is True
     assert config.stages.track is True
     assert config.stages.jersey_ocr is True
@@ -90,6 +103,8 @@ stages:
     assert loaded.stages.report is True
     assert loaded.detection.model == "yolo11s.pt"
     assert loaded.detection.class_map["sports ball"] == "ball"
+    assert loaded.tracking.track_buffer == 30
+    assert loaded.tracking.reid_similarity_thresh == 0.72
 
     updated = apply_cli_overrides(
         loaded,
@@ -172,6 +187,7 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
     assert updated.detection.frame_stride == 2
     assert updated.detection.max_frames == 12
     assert updated.detection.save_annotated_video is True
+    assert updated.tracking.save_annotated_video is True
     assert updated.detection.imgsz == 960
     assert updated.detection.batch_size == 8
     assert updated.runtime.device == "cpu"
@@ -180,6 +196,7 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
 
     kept = apply_cli_overrides(updated, save_annotated=None, model=None, device=None)
     assert kept.detection.save_annotated_video is True
+    assert kept.tracking.save_annotated_video is True
     assert kept.detection.model == "yolo11n.pt"
     assert kept.runtime.device == "cpu"
 
@@ -198,6 +215,25 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
         load_config(path)
     path.write_text("detection:\n  extra: 1\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="Unknown detection key"):
+        load_config(path)
+
+    path.write_text(
+        "tracking:\n  track_low_thresh: 0.8\n  track_high_thresh: 0.2\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="track_low_thresh"):
+        load_config(path)
+    path.write_text("tracking:\n  match_thresh: 0\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="match_thresh"):
+        load_config(path)
+    path.write_text("tracking:\n  track_buffer: -1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="track_buffer"):
+        load_config(path)
+    path.write_text("tracking:\n  shot_cut_enabled: 'yes'\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="shot_cut_enabled"):
+        load_config(path)
+    path.write_text("tracking:\n  extra: 1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unknown tracking key"):
         load_config(path)
 
 

@@ -42,6 +42,29 @@ detection:
     referee: referee
     ball: ball
 
+tracking:
+  # ByteTrack-style association inside one camera shot. The ball is matched
+  # separately from players, so those ids never mix. track_buffer is source
+  # frames, which covers a short occlusion.
+  track_high_thresh: 0.5
+  track_low_thresh: 0.1
+  new_track_thresh: 0.55
+  match_thresh: 0.3
+  track_buffer: 30
+  # HSV histogram jump between consecutive frames. On a cut, spatial IoU
+  # tracking resets and shot_id increments. Appearance may link entity_id
+  # across that boundary.
+  shot_cut_enabled: true
+  shot_cut_hist_thresh: 0.45
+  shot_cut_min_gap_frames: 10
+  # Upper-torso color histogram. No Re-ID weights are downloaded. Players are
+  # linked only inside the same clustered team color.
+  reid_enabled: true
+  reid_similarity_thresh: 0.72
+  team_clustering_enabled: true
+  max_reid_gallery_per_track: 5
+  save_annotated_video: false
+
 stages:
   detect: true
   track: true

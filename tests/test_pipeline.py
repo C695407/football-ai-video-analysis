@@ -117,7 +117,16 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert detect.status == STATUS_SKIPPED
     assert detect.enabled is False
     assert detect.elapsed_sec == 0.0
-    assert manifest.stages[1].status == STATUS_NOT_IMPLEMENTED
+    track = manifest.stages[1]
+    assert track.name == "track"
+    assert track.status == STATUS_SUCCEEDED
+    assert track.metrics is not None
+    assert track.metrics["frames_processed"] == 0
+    assert track.metrics["total_tracks"] == 0
+    assert track.metrics["unique_track_ids"] == 0
+    assert track.metrics["unique_entity_ids"] == 0
+    assert track.metrics["shot_cuts_detected"] == 0
+    assert manifest.stages[2].status == STATUS_NOT_IMPLEMENTED
 
 
 def test_successful_custom_stage_is_recorded(monkeypatch, tmp_path: Path):

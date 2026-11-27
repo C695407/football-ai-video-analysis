@@ -1,9 +1,9 @@
 """Run enabled stages and record status plus timing in the run manifest.
 
-The detect stage reads frames and writes ``detections.jsonl``. Tracking, jersey
-OCR, calibration, metrics, and the report stay ``not_implemented``. Disabled
-stages are ``skipped``. An unexpected exception is ``failed`` and stops later
-stages.
+The detect stage reads frames and writes ``detections.jsonl``. The track stage
+reads those detections and writes ``tracks.jsonl``. Jersey OCR, calibration,
+metrics, and the report stay ``not_implemented``. Disabled stages are
+``skipped``. An unexpected exception is ``failed`` and stops later stages.
 """
 
 from __future__ import annotations
@@ -118,16 +118,20 @@ class PlaceholderStage:
 def default_stages() -> list[Stage]:
     """Return the six contract stages in manifest order.
 
-    ``detect`` is the player and ball detector. The other stages stay
-    placeholders until a later phase implements them.
+    ``detect`` is the player and ball detector. ``track`` associates those
+    boxes within a shot and links appearance across shot cuts. The other
+    stages stay placeholders until a later phase implements them.
     """
 
     from football_ai.detection.stage import DetectStage
+    from football_ai.tracking.stage import TrackStage
 
     stages: list[Stage] = []
     for name in STAGE_NAMES:
         if name == "detect":
             stages.append(DetectStage())
+        elif name == "track":
+            stages.append(TrackStage())
         else:
             stages.append(PlaceholderStage(name))
     return stages

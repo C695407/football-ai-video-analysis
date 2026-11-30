@@ -34,7 +34,18 @@ DEFAULT_CLASS_MAP: dict[str, str] = {
 }
 
 _TOP_LEVEL_KEYS = frozenset(
-    {"input", "output", "runtime", "stages", "detection", "tracking", "jersey_ocr", "calibration", "metrics"}
+    {
+        "input",
+        "output",
+        "runtime",
+        "stages",
+        "detection",
+        "tracking",
+        "jersey_ocr",
+        "calibration",
+        "metrics",
+        "report",
+    }
 )
 _INPUT_KEYS = frozenset({"video_path", "start_sec", "duration_sec"})
 _OUTPUT_KEYS = frozenset({"directory"})
@@ -131,6 +142,7 @@ _METRICS_KEYS = frozenset(
         "save_annotated_video",
     }
 )
+_REPORT_KEYS = frozenset({"min_speed_samples"})
 
 
 @dataclass(frozen=True)
@@ -297,6 +309,19 @@ class MetricsConfig:
 
 
 @dataclass(frozen=True)
+class ReportConfig:
+    """How the match report flags a max speed. The speed value is not rewritten.
+
+    A finite max speed is shown with a caution when its supporting calibrated
+    path is shorter than ``metrics.sprint_min_duration_sec`` or contains fewer
+    than ``min_speed_samples`` samples. The threshold is generic: it is not a
+    match, a stadium, or a clip.
+    """
+
+    min_speed_samples: int = 4
+
+
+@dataclass(frozen=True)
 class StageToggles:
     """Which later-phase stages a run should attempt."""
 
@@ -326,6 +351,7 @@ class RunConfig:
     jersey_ocr: JerseyOCRConfig = field(default_factory=JerseyOCRConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     metrics: MetricsConfig = field(default_factory=MetricsConfig)
+    report: ReportConfig = field(default_factory=ReportConfig)
 
 
 def default_config() -> RunConfig:
@@ -384,6 +410,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     jersey_data = _section(data, "jersey_ocr", _JERSEY_KEYS)
     calibration_data = _section(data, "calibration", _CALIBRATION_KEYS)
     metrics_data = _section(data, "metrics", _METRICS_KEYS)
+    report_data = _section(data, "report", _REPORT_KEYS)
 
     input_config = base.input
     if "video_path" in input_data:
@@ -430,6 +457,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     jersey_config = _jersey_from_section(base.jersey_ocr, jersey_data)
     calibration_config = _calibration_from_section(base.calibration, calibration_data)
     metrics_config = _metrics_from_section(base.metrics, metrics_data)
+    report_config = _report_from_section(base.report, report_data)
     return RunConfig(
         input=input_config,
         output=output_config,
@@ -440,6 +468,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
         jersey_ocr=jersey_config,
         calibration=calibration_config,
         metrics=metrics_config,
+        report=report_config,
     )
 
 
@@ -556,6 +585,7 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
     _validate_jersey(config.jersey_ocr)
     _validate_calibration(config.calibration)
     _validate_metrics(config.metrics)
+    _validate_report(config.report)
 
 
 def resolve_config_path(explicit: str | None, *, cwd: Path | None = None) -> Path | None:
@@ -1146,6 +1176,28 @@ def _validate_metrics(metrics: MetricsConfig) -> None:
         raise ConfigError(
             "metrics.save_annotated_video must be a boolean, "
             f"got {metrics.save_annotated_video!r}."
+        )
+
+
+def _report_from_section(base: ReportConfig, data: dict[str, object]) -> ReportConfig:
+    config = base
+    if "min_speed_samples" in data:
+        config = replace(
+            config,
+            min_speed_samples=_as_positive_int(data["min_speed_samples"], "report.min_speed_samples"),
+        )
+    return config
+
+
+def _validate_report(report: ReportConfig) -> None:
+    samples = _as_positive_int(report.min_speed_samples, "report.min_speed_samples")
+    if samples < 2:
+        raise ConfigError(
+            "report.min_speed_samples must be >= 2, "
+            f"got {report.min_speed_samples}. "
+            "A max speed needs at least two calibrated samples. "
+            "Fewer samples than this value, or a path shorter than "
+            "metrics.sprint_min_duration_sec, is shown with a caution and is not rewritten."
         )
 
 

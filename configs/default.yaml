@@ -131,6 +131,12 @@ metrics:
   heatmap_scale: 4
   save_annotated_video: false
 
+report:
+  # A max speed is shown with a caution when its supporting path has fewer
+  # calibrated samples than this, or is shorter than metrics.sprint_min_duration_sec.
+  # The stored speed is not rewritten. This is not a match-specific limit.
+  min_speed_samples: 4
+
 stages:
   detect: true
   track: true

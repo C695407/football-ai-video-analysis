@@ -112,6 +112,7 @@ def test_players_csv_uses_empty_fields_for_nulls(tmp_path: Path):
             "player_key": "",
             "entity_id": "",
             "sprint_distance_m": "",
+            "sprint_duration_sec": "",
         }
     ]
 
@@ -132,7 +133,7 @@ def test_initialized_artifacts_are_empty_and_typed(tmp_path: Path):
     header = paths.players_summary.read_text(encoding="utf-8")
     assert header == (
         "track_id,team,jersey_number,distance_m,max_speed_mps,sprint_count,"
-        "player_key,entity_id,sprint_distance_m\n"
+        "player_key,entity_id,sprint_distance_m,sprint_duration_sec\n"
     )
     assert read_csv_dicts(paths.players_summary) == []
 

@@ -146,7 +146,17 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert manifest.stages[4].metrics["players_scored"] == 0
     assert manifest.stages[4].metrics["heatmaps_written"] >= 1
     assert manifest.stages[5].name == "report"
-    assert manifest.stages[5].status == STATUS_NOT_IMPLEMENTED
+    assert manifest.stages[5].status == STATUS_SUCCEEDED
+    report_path = tmp_path / "run" / "report.json"
+    html_path = tmp_path / "run" / "report.html"
+    assert report_path.is_file()
+    assert html_path.is_file()
+    report = read_json(report_path)
+    assert report["distance_unit"] == "m"
+    assert report["speed_unit"] == "m/s"
+    assert report["totals"]["distance_m"] is None
+    assert report["totals"]["max_speed_mps"] is None
+    assert report["players"] == []
 
 
 def test_successful_custom_stage_is_recorded(monkeypatch, tmp_path: Path):

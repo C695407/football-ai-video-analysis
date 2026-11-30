@@ -99,6 +99,7 @@ def test_sprint_threshold_edges_and_a_null_sample_cannot_bridge_one():
     exact_summary = summarize(exact, settings)[0].summary
     assert exact_summary.sprint_count == 1
     assert exact_summary.sprint_distance_m == pytest.approx(7.0, abs=1e-3)
+    assert exact_summary.sprint_duration_sec == pytest.approx(1.0, abs=1e-3)
     assert exact_summary.max_speed_mps == pytest.approx(7.0, abs=1e-3)
 
     slow = [_sample(time, 6.99 * time) for time in times]
@@ -126,6 +127,7 @@ def test_uncalibrated_and_single_points_stay_null_while_rest_can_be_zero():
     assert empty.max_speed_mps is None
     assert empty.sprint_count is None
     assert empty.sprint_distance_m is None
+    assert empty.sprint_duration_sec is None
 
     single = summarize([_sample(0.0, 4.0)], settings)[0].summary
     assert single.distance_m is None
@@ -135,6 +137,7 @@ def test_uncalibrated_and_single_points_stay_null_while_rest_can_be_zero():
     assert rest.distance_m == 0.0
     assert rest.max_speed_mps == 0.0
     assert rest.sprint_count == 0
+    assert rest.sprint_duration_sec == 0.0
 
 
 def test_player_key_merges_entities_and_different_keys_stay_apart():
@@ -293,10 +296,12 @@ def test_metrics_stage_csv_and_json_keep_units_and_nulls(tmp_path: Path):
         "player_key",
         "entity_id",
         "sprint_distance_m",
+        "sprint_duration_sec",
     ]
     standing = next(row for row in csv_rows if row["player_key"] == "")
     assert standing["distance_m"] == ""
     assert standing["max_speed_mps"] == ""
+    assert standing["sprint_duration_sec"] == ""
     grid = read_json(paths.root / "heatmaps" / "grids.json")
     assert grid["plane"] == "pitch_meters"
     assert grid["distance_unit"] == "m"

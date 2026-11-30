@@ -28,7 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Pass any MP4, MOV, MKV, AVI, or TS path at runtime. "
             "The detect stage loads a model only when stages.detect is true and the ml extra is installed. "
             "The track stage associates detections within a shot and across camera cuts. "
-            "The jersey OCR stage votes shirt numbers when the ocr extra is installed."
+            "The jersey OCR stage votes shirt numbers when the ocr extra is installed. "
+            "The report stage writes report.json and report.html from the run directory."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -243,6 +244,18 @@ def format_run_summary(manifest: RunManifest) -> str:
                 f"samples={metrics.get('total_calibrated_distance_samples')} "
                 f"heatmaps={metrics.get('heatmaps_written')}"
             )
+        elif stage.name == "report" and "players" in metrics:
+            lines.append(
+                "    "
+                f"players={metrics.get('players')} "
+                f"with_distance={metrics.get('players_with_distance')} "
+                f"without_distance={metrics.get('players_without_distance')} "
+                f"shots_calibrated={metrics.get('shots_calibrated')} "
+                f"shots_left_null={metrics.get('shots_left_null')} "
+                f"points_calibrated={metrics.get('points_calibrated')} "
+                f"points_left_null={metrics.get('points_left_null')} "
+                f"speed_cautions={metrics.get('speed_cautions')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
     lines.append("note: detect status succeeded means player and ball detection completed.")
     lines.append(
@@ -257,6 +270,10 @@ def format_run_summary(manifest: RunManifest) -> str:
     )
     lines.append(
         "note: metrics status succeeded means distance, speed, sprints, and pitch-plane heatmaps were written."
+    )
+    lines.append(
+        "note: report status succeeded means report.json and report.html were written. "
+        "A player with no calibrated path keeps distance, speed, and sprint fields empty."
     )
     return "\n".join(lines)
 

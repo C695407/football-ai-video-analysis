@@ -160,7 +160,9 @@ def test_default_pipeline_runs_detect_track_and_jersey_ocr():
 
     assert isinstance(stages[3], CalibrateStage)
     assert isinstance(stages[4], MetricsStage)
-    assert type(stages[5]).__name__ == "PlaceholderStage"
+    from football_ai.report.stage import ReportStage
+
+    assert isinstance(stages[5], ReportStage)
 
 
 def test_plan_respects_window_stride_and_max_frames():

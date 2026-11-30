@@ -69,11 +69,12 @@ def samples_from_rows(rows: list[dict[str, object]]) -> list[Sample]:
     return samples
 
 
-def summarize(samples: list[Sample], settings: MetricsConfig) -> list[RunningTotals]:
-    """One row per ``player_key``, or per ``entity_id`` when no key exists.
+def group_samples(samples: list[Sample]) -> dict[tuple[str, object], list[Sample]]:
+    """Group by ``player_key`` when any sample of that entity has one.
 
-    Entities that share a ``player_key`` are the same person. Different keys
-    and different entity ids are never stitched together.
+    Otherwise each ``entity_id`` stays its own group. ``summarize`` and the
+    match report both use this rule, so a report row lines up with one
+    metrics row and does not merge two different people.
     """
 
     key_by_entity: dict[int, str] = {}
@@ -88,6 +89,17 @@ def summarize(samples: list[Sample], settings: MetricsConfig) -> list[RunningTot
         else:
             identity = ("entity", sample.entity_id)
         groups[identity].append(sample)
+    return groups
+
+
+def summarize(samples: list[Sample], settings: MetricsConfig) -> list[RunningTotals]:
+    """One row per ``player_key``, or per ``entity_id`` when no key exists.
+
+    Entities that share a ``player_key`` are the same person. Different keys
+    and different entity ids are never stitched together.
+    """
+
+    groups = group_samples(samples)
     totals = [_summarize_group(identity, group, settings) for identity, group in groups.items()]
     totals.sort(
         key=lambda item: (
@@ -148,24 +160,28 @@ def sprint_stats(
     *,
     threshold_mps: float,
     min_duration_sec: float,
-) -> tuple[int, float]:
+) -> tuple[int, float, float]:
     """Count runs at or above ``threshold_mps`` lasting at least ``min_duration_sec``.
 
+    The third value is the summed duration of accepted sprints, in seconds.
     Duration is the time from the first fast sample to the last. A missing
     sample never reaches this function: the caller already split the path.
     """
 
     count = 0
     distance = 0.0
+    duration = 0.0
     start: int | None = None
 
     def close(end: int) -> None:
-        nonlocal count, distance, start
+        nonlocal count, distance, duration, start
         if start is None:
             return
-        if float(times[end] - times[start]) >= min_duration_sec - 1e-9:
+        span = float(times[end] - times[start])
+        if span >= min_duration_sec - 1e-9:
             count += 1
             distance += _path_length(xs[start : end + 1], ys[start : end + 1])
+            duration += span
         start = None
 
     for index, value in enumerate(speed):
@@ -177,7 +193,7 @@ def sprint_stats(
             close(index - 1)
     if start is not None:
         close(len(speed) - 1)
-    return count, distance
+    return count, distance, duration
 
 
 def _summarize_group(
@@ -195,6 +211,7 @@ def _summarize_group(
     peak: float | None = None
     sprint_count = 0
     sprint_distance = 0.0
+    sprint_duration = 0.0
     measured = False
     for segment in segments:
         times = np.array([sample.timestamp_sec for sample in segment], dtype=np.float64)
@@ -209,7 +226,7 @@ def _summarize_group(
         if finite.size:
             local_peak = float(np.max(finite))
             peak = local_peak if peak is None else max(peak, local_peak)
-        bursts, burst_distance = sprint_stats(
+        bursts, burst_distance, burst_duration = sprint_stats(
             times,
             speed,
             xs,
@@ -219,6 +236,7 @@ def _summarize_group(
         )
         sprint_count += bursts
         sprint_distance += burst_distance
+        sprint_duration += burst_duration
     kind, value = identity
     player_key = str(value) if kind == "player_key" else None
     summary = PlayerSummary(
@@ -231,6 +249,7 @@ def _summarize_group(
         player_key=player_key,
         entity_id=min(sample.entity_id for sample in samples),
         sprint_distance_m=None if not measured else round(sprint_distance, 4),
+        sprint_duration_sec=None if not measured else round(sprint_duration, 4),
     )
     team_votes = [sample.team_id for sample in samples if sample.team_id is not None]
     team_id = Counter(team_votes).most_common(1)[0][0] if team_votes else None

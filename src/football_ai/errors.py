@@ -67,6 +67,10 @@ class MetricsError(FootballAIError):
     """Running metrics could not read calibrated tracks or write summaries."""
 
 
+class ReportError(FootballAIError):
+    """The match report could not read an earlier artifact or write its files."""
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

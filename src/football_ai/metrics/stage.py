@@ -3,7 +3,7 @@
 Players are grouped by ``player_key`` when jersey OCR produced one, otherwise
 by ``entity_id``. Different people are not stitched together. Samples without
 pitch coordinates, and jumps across a shot cut or a calibration gap, are not
-displacement. ``report`` is not this stage.
+displacement. The report stage reads this summary and does not recompute it.
 """
 
 from __future__ import annotations
@@ -115,6 +115,8 @@ def _notes(settings: MetricsConfig) -> tuple[str, ...]:
         "Heatmap grids are occupancy on the pitch plane. Row 0 is y = 0, the near touchline. "
         "PNG files are flipped so the far touchline is at the top and are smoothed for display only.",
         "A player with no calibrated path has null distance, speed, and sprint fields rather than zeros.",
+        "sprint_duration_sec is the summed duration of accepted sprints, in seconds. "
+        "It is null when distance is null, and 0 when the player was measured but did not sprint.",
     )
 
 

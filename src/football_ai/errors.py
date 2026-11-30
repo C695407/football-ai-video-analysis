@@ -59,6 +59,14 @@ class MissingOCRDependencyError(JerseyOCRError):
     """The optional OCR package required to read jersey digits is not installed."""
 
 
+class CalibrationError(FootballAIError):
+    """Pitch calibration could not read tracks or frames, or could not write its artifact."""
+
+
+class MetricsError(FootballAIError):
+    """Running metrics could not read calibrated tracks or write summaries."""
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

@@ -27,8 +27,10 @@ ARTIFACT_FILENAMES: dict[str, str] = {
     "detections": "detections.jsonl",
     "tracks": "tracks.jsonl",
     "identities": "identities.json",
+    "calibration": "calibration.json",
     "metrics_summary": "metrics_summary.json",
     "players_summary": "players_summary.csv",
+    "heatmaps": "heatmaps/index.json",
 }
 
 
@@ -42,8 +44,10 @@ class RunPaths:
     detections: Path
     tracks: Path
     identities: Path
+    calibration: Path
     metrics_summary: Path
     players_summary: Path
+    heatmaps: Path
 
     @classmethod
     def for_root(cls, root: Path) -> RunPaths:
@@ -54,8 +58,10 @@ class RunPaths:
             detections=root / ARTIFACT_FILENAMES["detections"],
             tracks=root / ARTIFACT_FILENAMES["tracks"],
             identities=root / ARTIFACT_FILENAMES["identities"],
+            calibration=root / ARTIFACT_FILENAMES["calibration"],
             metrics_summary=root / ARTIFACT_FILENAMES["metrics_summary"],
             players_summary=root / ARTIFACT_FILENAMES["players_summary"],
+            heatmaps=root / ARTIFACT_FILENAMES["heatmaps"],
         )
 
     def artifact_names(self) -> dict[str, str]:
@@ -191,5 +197,29 @@ def initialize_summary_artifacts(paths: RunPaths) -> None:
     write_detections(paths.detections, [])
     write_tracks(paths.tracks, [])
     write_identities(paths.identities, [])
+    write_json(
+        paths.calibration,
+        {
+            "schema_version": 1,
+            "distance_unit": "m",
+            "pitch_length_m": None,
+            "pitch_width_m": None,
+            "method": None,
+            "shots": [],
+            "notes": [
+                "Pitch calibration has not run. Distance and speed stay null until a shot has a valid homography."
+            ],
+        },
+    )
+    write_json(
+        paths.heatmaps,
+        {
+            "schema_version": 1,
+            "plane": "pitch_meters",
+            "distance_unit": "m",
+            "heatmaps": [],
+            "notes": ["Heatmaps have not been written. They lie on the calibrated pitch plane, not image pixels."],
+        },
+    )
     write_metrics_summary(paths.metrics_summary, MetricsSummary())
     write_players_summary(paths.players_summary, [])

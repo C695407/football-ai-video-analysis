@@ -1,0 +1,414 @@
+"""Choose a pixel-to-meter homography from pitch lines.
+
+Each pair of line families suggests a quadrilateral. That quadrilateral is
+tried against the standard markings (touchlines plus a pair of constant-x
+lines such as the goal lines, the halfway line, or a penalty line). The
+hypothesis whose white pixels land on those markings wins. A close second
+hypothesis with a different scale is rejected: a boundary-only view does not
+reveal whether the camera sees the whole pitch, and this stage does not guess.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations
+
+import numpy as np
+
+from football_ai.calibration.homography import dlt_homography, project_batch, project_points, solve_homography
+from football_ai.calibration.lines import Line
+from football_ai.calibration.pitch import PitchModel
+from football_ai.config import CalibrationConfig
+
+
+@dataclass(frozen=True)
+class HomographyFit:
+    """One shot or frame. ``homography`` is null when ``valid`` is false."""
+
+    valid: bool
+    homography: np.ndarray | None
+    quality: float
+    inlier_ratio: float
+    median_error_m: float
+    reason: str
+
+
+def estimate_homography(
+    lines: tuple[Line, ...] | list[Line],
+    white_xy: np.ndarray,
+    image_size: tuple[int, int],
+    model: PitchModel,
+    settings: CalibrationConfig,
+) -> HomographyFit:
+    """Fit pixels → meters. ``image_size`` is ``(width, height)``."""
+
+    samples = np.asarray(white_xy, dtype=np.float64).reshape(-1, 2)
+    if len(lines) < 4 or len(samples) < settings.min_inliers:
+        return _invalid("no_lines", samples, model)
+    families = _cluster_families(list(lines))
+    if families is None:
+        return _invalid("no_line_families", samples, model)
+    width, height = image_size
+    candidates = _candidates(families, model, settings, width, height)
+    if not candidates:
+        return _invalid("no_quad", samples, model)
+    homographies = np.stack([item[0] for item in candidates])
+    ratios = np.zeros(len(candidates), dtype=np.float64)
+    medians = np.full(len(candidates), np.inf, dtype=np.float64)
+    inlier_counts = np.zeros(len(candidates), dtype=np.int32)
+    chunk = 48
+    for start in range(0, len(candidates), chunk):
+        stop = min(start + chunk, len(candidates))
+        distances = model.distances(project_batch(homographies[start:stop], samples))
+        finite = np.isfinite(distances)
+        inlier = finite & (distances <= settings.line_tolerance_m)
+        counts = finite.sum(axis=1)
+        hits = inlier.sum(axis=1)
+        inlier_counts[start:stop] = hits
+        good_rows = counts > 0
+        local = np.zeros(stop - start, dtype=np.float64)
+        local[good_rows] = hits[good_rows] / counts[good_rows]
+        ratios[start:stop] = local
+        for offset in np.flatnonzero(good_rows):
+            medians[start + int(offset)] = float(np.median(distances[int(offset), finite[int(offset)]]))
+    keep = (
+        (ratios >= settings.quality_threshold)
+        & (medians <= settings.max_median_error_m)
+        & (inlier_counts >= settings.min_inliers)
+    )
+    if not np.any(keep):
+        best = int(np.argmax(ratios))
+        return HomographyFit(
+            valid=False,
+            homography=None,
+            quality=float(ratios[best]),
+            inlier_ratio=float(ratios[best]),
+            median_error_m=float(medians[best]) if np.isfinite(medians[best]) else float("inf"),
+            reason="below_quality_threshold",
+        )
+    order = np.argsort(-ratios)
+    ranked = [int(index) for index in order if keep[index]]
+    best_index = ranked[0]
+    rival = _different_scale(best_index, ranked, homographies, candidates, settings)
+    if rival is not None and ratios[best_index] - ratios[rival] < settings.ambiguity_margin:
+        return HomographyFit(
+            valid=False,
+            homography=None,
+            quality=float(ratios[best_index]),
+            inlier_ratio=float(ratios[best_index]),
+            median_error_m=float(medians[best_index]),
+            reason="ambiguous",
+        )
+    search = homographies[best_index]
+    search_ratio = float(ratios[best_index])
+    search_median = float(medians[best_index])
+    homography, quality, median = _refine_if_better(
+        search,
+        samples,
+        model,
+        settings,
+        search_ratio,
+        search_median,
+    )
+    return HomographyFit(
+        valid=True,
+        homography=homography,
+        quality=quality,
+        inlier_ratio=quality,
+        median_error_m=median,
+        reason="ok",
+    )
+
+
+def score_homography(
+    homography: np.ndarray,
+    white_xy: np.ndarray,
+    model: PitchModel,
+    settings: CalibrationConfig,
+) -> tuple[float, float, int]:
+    """Return ``(inlier_ratio, median_error_m, inlier_count)`` for one homography."""
+
+    samples = np.asarray(white_xy, dtype=np.float64).reshape(-1, 2)
+    if len(samples) == 0:
+        return 0.0, float("inf"), 0
+    distances = model.distances(project_points(homography, samples))
+    finite = np.isfinite(distances)
+    if not np.any(finite):
+        return 0.0, float("inf"), 0
+    inliers = int(np.sum(finite & (distances <= settings.line_tolerance_m)))
+    ratio = inliers / int(finite.sum())
+    median = float(np.median(distances[finite]))
+    return ratio, median, inliers
+
+
+def _invalid(reason: str, samples: np.ndarray, model: PitchModel) -> HomographyFit:
+    del samples, model
+    return HomographyFit(
+        valid=False,
+        homography=None,
+        quality=0.0,
+        inlier_ratio=0.0,
+        median_error_m=float("inf"),
+        reason=reason,
+    )
+
+
+def _cluster_families(lines: list[Line]) -> tuple[list[Line], list[Line]] | None:
+    longest = max(lines, key=lambda line: line.length)
+    primary = longest.theta
+
+    def separation(theta: float) -> float:
+        delta = abs(theta - primary) % np.pi
+        return min(delta, np.pi - delta)
+
+    others = [line for line in lines if separation(line.theta) >= np.deg2rad(18.0)]
+    if not others:
+        return None
+    secondary = max(others, key=lambda line: line.length).theta
+
+    def separation_from(theta: float, origin: float) -> float:
+        delta = abs(theta - origin) % np.pi
+        return min(delta, np.pi - delta)
+
+    family_a: list[Line] = []
+    family_b: list[Line] = []
+    limit = np.deg2rad(12.0)
+    for line in lines:
+        to_primary = separation_from(line.theta, primary)
+        to_secondary = separation_from(line.theta, secondary)
+        if to_primary <= limit and to_primary <= to_secondary:
+            family_a.append(line)
+        elif to_secondary <= limit and to_secondary < to_primary:
+            family_b.append(line)
+    if len(family_a) < 2 or len(family_b) < 2:
+        return None
+    return family_a, family_b
+
+
+def _candidates(
+    families: tuple[list[Line], list[Line]],
+    model: PitchModel,
+    settings: CalibrationConfig,
+    width: int,
+    height: int,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    marks = model.transverse_marks_m
+    spans = [(left, right) for left, right in combinations(marks, 2) if right - left >= settings.min_transverse_span_m]
+    if not spans:
+        return []
+    found: list[tuple[np.ndarray, np.ndarray]] = []
+    min_area = 0.04 * float(width * height)
+    for family_y, family_x in (families, (families[1], families[0])):
+        lines_y = _longest(family_y, 4)
+        lines_x = _longest(family_x, 4)
+        for line_y0, line_y1 in combinations(lines_y, 2):
+            for line_x0, line_x1 in combinations(lines_x, 2):
+                # Camera-relative axes: the lower image line is y = 0 (near
+                # touchline) and the left image line is the smaller x. A pure
+                # flip is the same pitch isometry, so it is not a second guess.
+                near, far = _vertical_order(line_y0, line_y1)
+                left, right = _horizontal_order(line_x0, line_x1)
+                corners = _quad(near, far, left, right, width, height, min_area)
+                if corners is None:
+                    continue
+                for x_left, x_right in spans:
+                    dst = np.array(
+                        [
+                            [x_left, 0.0],
+                            [x_right, 0.0],
+                            [x_right, model.width_m],
+                            [x_left, model.width_m],
+                        ],
+                        dtype=np.float64,
+                    )
+                    ordered = np.array(
+                        [
+                            corners["near_left"],
+                            corners["near_right"],
+                            corners["far_right"],
+                            corners["far_left"],
+                        ],
+                        dtype=np.float64,
+                    )
+                    try:
+                        homography = dlt_homography(ordered, dst)
+                    except (np.linalg.LinAlgError, ValueError):
+                        continue
+                    if not np.isfinite(homography).all():
+                        continue
+                    found.append((homography, ordered))
+    return found
+
+
+def _midpoint(line: Line) -> tuple[float, float]:
+    return (0.5 * (line.x1 + line.x2), 0.5 * (line.y1 + line.y2))
+
+
+def _vertical_order(first: Line, second: Line) -> tuple[Line, Line]:
+    """Return ``(near, far)`` with near lower in the image (larger pixel y)."""
+
+    if _midpoint(first)[1] >= _midpoint(second)[1]:
+        return first, second
+    return second, first
+
+
+def _horizontal_order(first: Line, second: Line) -> tuple[Line, Line]:
+    """Return ``(left, right)`` in image pixels."""
+
+    if _midpoint(first)[0] <= _midpoint(second)[0]:
+        return first, second
+    return second, first
+
+
+def _longest(lines: list[Line], limit: int) -> list[Line]:
+    return sorted(lines, key=lambda line: line.length, reverse=True)[:limit]
+
+
+def _quad(
+    line_y0: Line,
+    line_y1: Line,
+    line_x0: Line,
+    line_x1: Line,
+    width: int,
+    height: int,
+    min_area: float,
+) -> dict[str, np.ndarray] | None:
+    y0_x0 = _intersect(line_y0, line_x0)
+    y0_x1 = _intersect(line_y0, line_x1)
+    y1_x1 = _intersect(line_y1, line_x1)
+    y1_x0 = _intersect(line_y1, line_x0)
+    if any(point is None for point in (y0_x0, y0_x1, y1_x1, y1_x0)):
+        return None
+    points = (y0_x0, y0_x1, y1_x1, y1_x0)
+    assert points[0] is not None and points[1] is not None and points[2] is not None and points[3] is not None
+    if any(not _inside(point, width, height) for point in points):
+        return None
+    polygon = np.array(points, dtype=np.float64)
+    if abs(_shoelace(polygon)) < min_area or _self_intersects(polygon):
+        return None
+    return {
+        "src": polygon,
+        "near_left": points[0],
+        "near_right": points[1],
+        "far_right": points[2],
+        "far_left": points[3],
+    }
+
+
+def _intersect(first: Line, second: Line) -> tuple[float, float] | None:
+    c1, s1 = np.cos(first.theta), np.sin(first.theta)
+    c2, s2 = np.cos(second.theta), np.sin(second.theta)
+    det = c1 * s2 - s1 * c2
+    if abs(det) < 0.2:
+        return None
+    x_coord = (first.rho * s2 - s1 * second.rho) / det
+    y_coord = (c1 * second.rho - first.rho * c2) / det
+    if not np.isfinite(x_coord) or not np.isfinite(y_coord):
+        return None
+    return float(x_coord), float(y_coord)
+
+
+def _inside(point: tuple[float, float], width: int, height: int) -> bool:
+    x_coord, y_coord = point
+    return -0.25 * width <= x_coord <= 1.25 * width and -0.25 * height <= y_coord <= 1.25 * height
+
+
+def _shoelace(polygon: np.ndarray) -> float:
+    rolled = np.roll(polygon, -1, axis=0)
+    return float(np.sum(polygon[:, 0] * rolled[:, 1] - rolled[:, 0] * polygon[:, 1]) / 2.0)
+
+
+def _self_intersects(polygon: np.ndarray) -> bool:
+    return _segments_cross(polygon[0], polygon[1], polygon[2], polygon[3]) or _segments_cross(
+        polygon[1], polygon[2], polygon[3], polygon[0]
+    )
+
+
+def _segments_cross(a: np.ndarray, b: np.ndarray, c: np.ndarray, d: np.ndarray) -> bool:
+    def side(p: np.ndarray, q: np.ndarray, r: np.ndarray) -> float:
+        return float((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+
+    return side(a, b, c) * side(a, b, d) < 0.0 and side(c, d, a) * side(c, d, b) < 0.0
+
+
+def _different_scale(
+    best_index: int,
+    ranked: list[int],
+    homographies: np.ndarray,
+    candidates: list[tuple[np.ndarray, np.ndarray]],
+    settings: CalibrationConfig,
+) -> int | None:
+    probe = candidates[best_index][1]
+    center = probe.mean(axis=0, keepdims=True)
+    probe_pixels = np.vstack([probe, center])
+    best_h = homographies[best_index]
+    best_meters = project_points(best_h, probe_pixels)
+    for index in ranked[1:]:
+        other = project_points(homographies[index], probe_pixels)
+        if not np.isfinite(other).all() or not np.isfinite(best_meters).all():
+            return index
+        if float(np.max(np.linalg.norm(best_meters - other, axis=1))) > settings.same_solution_tol_m:
+            return index
+    return None
+
+
+def _refine_if_better(
+    homography: np.ndarray,
+    samples: np.ndarray,
+    model: PitchModel,
+    settings: CalibrationConfig,
+    ratio: float,
+    median: float,
+) -> tuple[np.ndarray, float, float]:
+    """Re-fit inliers. OpenCV's findHomography is used when it is installed.
+
+    The search result is kept when the refinement does not land closer to the
+    markings. Thick raster lines must not drag an exact four-point fit off.
+    """
+
+    distances = model.distances(project_points(homography, samples))
+    inliers = np.isfinite(distances) & (distances <= settings.line_tolerance_m)
+    if int(inliers.sum()) < 8:
+        return homography, ratio, median
+    meters = project_points(homography, samples[inliers])
+    snapped = _snap(meters, model)
+    finite = np.isfinite(snapped).all(axis=1)
+    if int(finite.sum()) < 8:
+        return homography, ratio, median
+    try:
+        refined = solve_homography(samples[inliers][finite], snapped[finite])
+    except (np.linalg.LinAlgError, ValueError):
+        return homography, ratio, median
+    if not np.isfinite(refined).all():
+        return homography, ratio, median
+    refined_ratio, refined_median, _inliers = score_homography(refined, samples, model, settings)
+    if refined_ratio + 1e-6 < ratio or refined_median > median + 0.05:
+        return homography, ratio, median
+    return refined, refined_ratio, refined_median
+
+
+def _snap(points: np.ndarray, model: PitchModel) -> np.ndarray:
+    if not model.segments:
+        return points
+    starts = np.array([segment.start for segment in model.segments], dtype=np.float64)
+    ends = np.array([segment.end for segment in model.segments], dtype=np.float64)
+    delta = ends - starts
+    length_sq = np.sum(delta * delta, axis=1)
+    offset = points[:, None, :] - starts[None, :, :]
+    scale = np.clip(np.sum(offset * delta, axis=2) / np.maximum(length_sq, 1e-12), 0.0, 1.0)
+    closest = starts[None, :, :] + scale[:, :, None] * delta
+    dist = np.linalg.norm(points[:, None, :] - closest, axis=2)
+    if model.circle_center is not None and model.circle_radius_m is not None:
+        center = np.array(model.circle_center, dtype=np.float64)
+        radial = points - center
+        norm = np.linalg.norm(radial, axis=1)
+        safe = np.maximum(norm, 1e-9)
+        circle_point = center + radial * (model.circle_radius_m / safe)[:, None]
+        circle_dist = np.abs(norm - model.circle_radius_m)
+        use_circle = circle_dist < dist.min(axis=1)
+        choice = np.argmin(dist, axis=1)
+        snapped = closest[np.arange(len(points)), choice]
+        snapped[use_circle] = circle_point[use_circle]
+        return snapped
+    choice = np.argmin(dist, axis=1)
+    return closest[np.arange(len(points)), choice]

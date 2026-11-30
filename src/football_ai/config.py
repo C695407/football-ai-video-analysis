@@ -34,7 +34,7 @@ DEFAULT_CLASS_MAP: dict[str, str] = {
 }
 
 _TOP_LEVEL_KEYS = frozenset(
-    {"input", "output", "runtime", "stages", "detection", "tracking", "jersey_ocr"}
+    {"input", "output", "runtime", "stages", "detection", "tracking", "jersey_ocr", "calibration", "metrics"}
 )
 _INPUT_KEYS = frozenset({"video_path", "start_sec", "duration_sec"})
 _OUTPUT_KEYS = frozenset({"directory"})
@@ -90,6 +90,44 @@ _JERSEY_KEYS = frozenset(
         "min_votes",
         "min_vote_ratio",
         "merge_same_team_jersey",
+        "save_annotated_video",
+    }
+)
+_CALIBRATION_KEYS = frozenset(
+    {
+        "pitch_length_m",
+        "pitch_width_m",
+        "quality_threshold",
+        "ambiguity_margin",
+        "line_tolerance_m",
+        "max_median_error_m",
+        "max_outside_m",
+        "min_white_pixels",
+        "min_inliers",
+        "max_frames_per_shot",
+        "max_image_side",
+        "min_line_length_ratio",
+        "min_transverse_span_m",
+        "same_solution_tol_m",
+        "project_ball",
+        "white_min",
+        "white_spread_max",
+        "grass_green_margin",
+        "grass_green_min",
+        "save_annotated_video",
+    }
+)
+_METRICS_KEYS = frozenset(
+    {
+        "smooth_window",
+        "smooth_polyorder",
+        "max_gap_sec",
+        "sprint_speed_mps",
+        "sprint_min_duration_sec",
+        "heatmap_bins_x",
+        "heatmap_bins_y",
+        "heatmap_sigma_bins",
+        "heatmap_scale",
         "save_annotated_video",
     }
 )
@@ -205,6 +243,60 @@ class JerseyOCRConfig:
 
 
 @dataclass(frozen=True)
+class CalibrationConfig:
+    """Pixel-to-meter homography. Dimensions are a generic pitch, not one stadium.
+
+    A shot is valid only when white pitch lines support one homography well
+    enough. A close-up, a failed fit, or two equally good scales stay invalid
+    and leave ``pitch_x_m`` / ``pitch_y_m`` null. The previous shot's matrix
+    is never reused.
+    """
+
+    pitch_length_m: float = 105.0
+    pitch_width_m: float = 68.0
+    quality_threshold: float = 0.55
+    ambiguity_margin: float = 0.08
+    line_tolerance_m: float = 0.8
+    max_median_error_m: float = 1.5
+    max_outside_m: float = 3.0
+    min_white_pixels: int = 80
+    min_inliers: int = 40
+    max_frames_per_shot: int = 8
+    max_image_side: int = 640
+    min_line_length_ratio: float = 0.08
+    min_transverse_span_m: float = 12.0
+    same_solution_tol_m: float = 1.0
+    project_ball: bool = True
+    white_min: int = 170
+    white_spread_max: int = 55
+    grass_green_margin: int = 12
+    grass_green_min: int = 40
+    save_annotated_video: bool = False
+
+
+@dataclass(frozen=True)
+class MetricsConfig:
+    """Distance, speed, sprints, and pitch-plane heatmaps, all in meters.
+
+    ``smooth_window`` is an odd Savitzky-Golay length in samples. Short tracks
+    shrink it. A sprint is ``sprint_speed_mps`` for at least
+    ``sprint_min_duration_sec``. Heatmap bins tile the configured pitch, not
+    the image.
+    """
+
+    smooth_window: int = 7
+    smooth_polyorder: int = 2
+    max_gap_sec: float = 0.5
+    sprint_speed_mps: float = 7.0
+    sprint_min_duration_sec: float = 1.0
+    heatmap_bins_x: int = 105
+    heatmap_bins_y: int = 68
+    heatmap_sigma_bins: float = 1.25
+    heatmap_scale: int = 4
+    save_annotated_video: bool = False
+
+
+@dataclass(frozen=True)
 class StageToggles:
     """Which later-phase stages a run should attempt."""
 
@@ -232,6 +324,8 @@ class RunConfig:
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
     jersey_ocr: JerseyOCRConfig = field(default_factory=JerseyOCRConfig)
+    calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
+    metrics: MetricsConfig = field(default_factory=MetricsConfig)
 
 
 def default_config() -> RunConfig:
@@ -288,6 +382,8 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     detection_data = _section(data, "detection", _DETECTION_KEYS)
     tracking_data = _section(data, "tracking", _TRACKING_KEYS)
     jersey_data = _section(data, "jersey_ocr", _JERSEY_KEYS)
+    calibration_data = _section(data, "calibration", _CALIBRATION_KEYS)
+    metrics_data = _section(data, "metrics", _METRICS_KEYS)
 
     input_config = base.input
     if "video_path" in input_data:
@@ -332,6 +428,8 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     detection_config = _detection_from_section(base.detection, detection_data)
     tracking_config = _tracking_from_section(base.tracking, tracking_data)
     jersey_config = _jersey_from_section(base.jersey_ocr, jersey_data)
+    calibration_config = _calibration_from_section(base.calibration, calibration_data)
+    metrics_config = _metrics_from_section(base.metrics, metrics_data)
     return RunConfig(
         input=input_config,
         output=output_config,
@@ -340,6 +438,8 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
         detection=detection_config,
         tracking=tracking_config,
         jersey_ocr=jersey_config,
+        calibration=calibration_config,
+        metrics=metrics_config,
     )
 
 
@@ -391,12 +491,16 @@ def apply_cli_overrides(
         )
     tracking_config = config.tracking
     jersey_config = config.jersey_ocr
+    calibration_config = config.calibration
+    metrics_config = config.metrics
     if save_annotated is not None:
         if not isinstance(save_annotated, bool):
             raise ConfigError(f"--save-annotated must be a boolean, got {save_annotated!r}.")
         detection_config = replace(detection_config, save_annotated_video=save_annotated)
         tracking_config = replace(tracking_config, save_annotated_video=save_annotated)
         jersey_config = replace(jersey_config, save_annotated_video=save_annotated)
+        calibration_config = replace(calibration_config, save_annotated_video=save_annotated)
+        metrics_config = replace(metrics_config, save_annotated_video=save_annotated)
     return replace(
         config,
         input=input_config,
@@ -404,6 +508,8 @@ def apply_cli_overrides(
         detection=detection_config,
         tracking=tracking_config,
         jersey_ocr=jersey_config,
+        calibration=calibration_config,
+        metrics=metrics_config,
     )
 
 
@@ -448,6 +554,8 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
     _validate_detection(config.detection)
     _validate_tracking(config.tracking)
     _validate_jersey(config.jersey_ocr)
+    _validate_calibration(config.calibration)
+    _validate_metrics(config.metrics)
 
 
 def resolve_config_path(explicit: str | None, *, cwd: Path | None = None) -> Path | None:
@@ -885,6 +993,195 @@ def _validate_jersey(jersey: JerseyOCRConfig) -> None:
             "jersey_ocr.save_annotated_video must be a boolean, "
             f"got {jersey.save_annotated_video!r}."
         )
+
+
+def _calibration_from_section(base: CalibrationConfig, data: dict[str, object]) -> CalibrationConfig:
+    config = base
+    float_fields = (
+        ("pitch_length_m", _as_positive_float),
+        ("pitch_width_m", _as_positive_float),
+        ("quality_threshold", _as_open_unit),
+        ("ambiguity_margin", _as_closed_unit),
+        ("line_tolerance_m", _as_positive_float),
+        ("max_median_error_m", _as_positive_float),
+        ("max_outside_m", _as_non_negative_float),
+        ("min_line_length_ratio", _as_open_unit),
+        ("min_transverse_span_m", _as_positive_float),
+        ("same_solution_tol_m", _as_positive_float),
+    )
+    for name, parser in float_fields:
+        if name in data:
+            config = replace(config, **{name: parser(data[name], f"calibration.{name}")})
+    int_fields = (
+        "min_white_pixels",
+        "min_inliers",
+        "max_frames_per_shot",
+        "max_image_side",
+        "white_min",
+        "white_spread_max",
+        "grass_green_margin",
+        "grass_green_min",
+    )
+    for name in int_fields:
+        if name in data:
+            config = replace(config, **{name: _as_non_negative_int(data[name], f"calibration.{name}")})
+    if "project_ball" in data:
+        config = replace(config, project_ball=_as_bool(data["project_ball"], "calibration.project_ball"))
+    if "save_annotated_video" in data:
+        config = replace(
+            config,
+            save_annotated_video=_as_bool(data["save_annotated_video"], "calibration.save_annotated_video"),
+        )
+    return config
+
+
+def _validate_calibration(calibration: CalibrationConfig) -> None:
+    _as_positive_float(calibration.pitch_length_m, "calibration.pitch_length_m")
+    _as_positive_float(calibration.pitch_width_m, "calibration.pitch_width_m")
+    _as_open_unit(calibration.quality_threshold, "calibration.quality_threshold")
+    _as_closed_unit(calibration.ambiguity_margin, "calibration.ambiguity_margin")
+    _as_positive_float(calibration.line_tolerance_m, "calibration.line_tolerance_m")
+    _as_positive_float(calibration.max_median_error_m, "calibration.max_median_error_m")
+    _as_non_negative_float(calibration.max_outside_m, "calibration.max_outside_m")
+    _as_positive_int(calibration.min_white_pixels, "calibration.min_white_pixels")
+    _as_positive_int(calibration.min_inliers, "calibration.min_inliers")
+    _as_positive_int(calibration.max_frames_per_shot, "calibration.max_frames_per_shot")
+    side = _as_positive_int(calibration.max_image_side, "calibration.max_image_side")
+    if side < 64:
+        raise ConfigError(
+            "calibration.max_image_side must be >= 64, "
+            f"got {calibration.max_image_side}."
+        )
+    _as_open_unit(calibration.min_line_length_ratio, "calibration.min_line_length_ratio")
+    _as_positive_float(calibration.min_transverse_span_m, "calibration.min_transverse_span_m")
+    _as_positive_float(calibration.same_solution_tol_m, "calibration.same_solution_tol_m")
+    if not isinstance(calibration.project_ball, bool):
+        raise ConfigError(
+            "calibration.project_ball must be a boolean, "
+            f"got {calibration.project_ball!r}."
+        )
+    for name in ("white_min", "white_spread_max", "grass_green_margin", "grass_green_min"):
+        value = getattr(calibration, name)
+        number = _as_non_negative_int(value, f"calibration.{name}")
+        if number > 255:
+            raise ConfigError(f"calibration.{name} must be <= 255, got {value}.")
+    if not isinstance(calibration.save_annotated_video, bool):
+        raise ConfigError(
+            "calibration.save_annotated_video must be a boolean, "
+            f"got {calibration.save_annotated_video!r}."
+        )
+
+
+def _metrics_from_section(base: MetricsConfig, data: dict[str, object]) -> MetricsConfig:
+    config = base
+    if "smooth_window" in data:
+        config = replace(config, smooth_window=_as_odd_window(data["smooth_window"], "metrics.smooth_window"))
+    if "smooth_polyorder" in data:
+        config = replace(
+            config,
+            smooth_polyorder=_as_positive_int(data["smooth_polyorder"], "metrics.smooth_polyorder"),
+        )
+    if "max_gap_sec" in data:
+        config = replace(config, max_gap_sec=_as_positive_float(data["max_gap_sec"], "metrics.max_gap_sec"))
+    if "sprint_speed_mps" in data:
+        config = replace(
+            config,
+            sprint_speed_mps=_as_positive_float(data["sprint_speed_mps"], "metrics.sprint_speed_mps"),
+        )
+    if "sprint_min_duration_sec" in data:
+        config = replace(
+            config,
+            sprint_min_duration_sec=_as_positive_float(
+                data["sprint_min_duration_sec"],
+                "metrics.sprint_min_duration_sec",
+            ),
+        )
+    if "heatmap_bins_x" in data:
+        config = replace(
+            config,
+            heatmap_bins_x=_as_positive_int(data["heatmap_bins_x"], "metrics.heatmap_bins_x"),
+        )
+    if "heatmap_bins_y" in data:
+        config = replace(
+            config,
+            heatmap_bins_y=_as_positive_int(data["heatmap_bins_y"], "metrics.heatmap_bins_y"),
+        )
+    if "heatmap_sigma_bins" in data:
+        config = replace(
+            config,
+            heatmap_sigma_bins=_as_non_negative_float(
+                data["heatmap_sigma_bins"],
+                "metrics.heatmap_sigma_bins",
+            ),
+        )
+    if "heatmap_scale" in data:
+        config = replace(
+            config,
+            heatmap_scale=_as_positive_int(data["heatmap_scale"], "metrics.heatmap_scale"),
+        )
+    if "save_annotated_video" in data:
+        config = replace(
+            config,
+            save_annotated_video=_as_bool(data["save_annotated_video"], "metrics.save_annotated_video"),
+        )
+    return config
+
+
+def _validate_metrics(metrics: MetricsConfig) -> None:
+    window = _as_odd_window(metrics.smooth_window, "metrics.smooth_window")
+    order = _as_positive_int(metrics.smooth_polyorder, "metrics.smooth_polyorder")
+    if order >= window:
+        raise ConfigError(
+            "metrics.smooth_polyorder must be < metrics.smooth_window, "
+            f"got order={metrics.smooth_polyorder} and window={metrics.smooth_window}."
+        )
+    _as_positive_float(metrics.max_gap_sec, "metrics.max_gap_sec")
+    _as_positive_float(metrics.sprint_speed_mps, "metrics.sprint_speed_mps")
+    _as_positive_float(metrics.sprint_min_duration_sec, "metrics.sprint_min_duration_sec")
+    _as_positive_int(metrics.heatmap_bins_x, "metrics.heatmap_bins_x")
+    _as_positive_int(metrics.heatmap_bins_y, "metrics.heatmap_bins_y")
+    _as_non_negative_float(metrics.heatmap_sigma_bins, "metrics.heatmap_sigma_bins")
+    _as_positive_int(metrics.heatmap_scale, "metrics.heatmap_scale")
+    if not isinstance(metrics.save_annotated_video, bool):
+        raise ConfigError(
+            "metrics.save_annotated_video must be a boolean, "
+            f"got {metrics.save_annotated_video!r}."
+        )
+
+
+def _as_positive_float(value: object, label: str) -> float:
+    number = _as_float(value, label)
+    if number <= 0:
+        raise ConfigError(f"{label} must be > 0, got {value!r}.")
+    return number
+
+
+def _as_non_negative_float(value: object, label: str) -> float:
+    number = _as_float(value, label)
+    if number < 0:
+        raise ConfigError(f"{label} must be >= 0, got {value!r}.")
+    return number
+
+
+def _as_open_unit(value: object, label: str) -> float:
+    number = _as_float(value, label)
+    if not 0.0 < number <= 1.0:
+        raise ConfigError(f"{label} must be > 0 and <= 1, got {value!r}.")
+    return number
+
+
+def _as_closed_unit(value: object, label: str) -> float:
+    number = _as_float(value, label)
+    if not 0.0 <= number <= 1.0:
+        raise ConfigError(f"{label} must be between 0 and 1, got {value!r}.")
+    return number
+
+
+def _as_odd_window(value: object, label: str) -> int:
+    number = _as_positive_int(value, label)
+    if number < 3 or number % 2 == 0:
+        raise ConfigError(f"{label} must be an odd integer >= 3, got {value!r}.")
+    return number
 
 
 def _as_class_map(value: object) -> dict[str, str]:

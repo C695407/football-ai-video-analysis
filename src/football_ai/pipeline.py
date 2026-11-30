@@ -2,8 +2,9 @@
 
 The detect stage reads frames and writes ``detections.jsonl``. The track stage
 reads those detections and writes ``tracks.jsonl``. The jersey OCR stage reads
-tracks, votes shirt numbers, and writes ``identities.json``. Calibration,
-metrics, and the report stay ``not_implemented``. Disabled stages are
+tracks, votes shirt numbers, and writes ``identities.json``. Calibration
+projects foot points into meters. Metrics writes distance, speed, sprints, and
+pitch-plane heatmaps. The report stays ``not_implemented``. Disabled stages are
 ``skipped``. An unexpected exception is ``failed`` and stops later stages.
 """
 
@@ -121,12 +122,15 @@ def default_stages() -> list[Stage]:
 
     ``detect`` is the player and ball detector. ``track`` associates those
     boxes within a shot and links appearance across shot cuts. ``jersey_ocr``
-    reads shirt numbers and writes canonical player identities. Calibration,
-    metrics, and the report stay placeholders.
+    reads shirt numbers and writes canonical player identities. ``calibrate``
+    maps a shot onto the pitch in meters. ``metrics`` writes distance, speed,
+    sprints, and pitch-plane heatmaps. The report stays a placeholder.
     """
 
+    from football_ai.calibration.stage import CalibrateStage
     from football_ai.detection.stage import DetectStage
     from football_ai.jersey.stage import JerseyOCRStage
+    from football_ai.metrics.stage import MetricsStage
     from football_ai.tracking.stage import TrackStage
 
     stages: list[Stage] = []
@@ -137,6 +141,10 @@ def default_stages() -> list[Stage]:
             stages.append(TrackStage())
         elif name == "jersey_ocr":
             stages.append(JerseyOCRStage())
+        elif name == "calibrate":
+            stages.append(CalibrateStage())
+        elif name == "metrics":
+            stages.append(MetricsStage())
         else:
             stages.append(PlaceholderStage(name))
     return stages

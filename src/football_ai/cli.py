@@ -110,10 +110,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=None,
         help=(
-            "Write annotated_detections.mp4, annotated_tracks.mp4, and "
-            "annotated_identities.mp4 into the run directory. Overrides "
-            "detection.save_annotated_video, tracking.save_annotated_video, and "
-            "jersey_ocr.save_annotated_video when passed."
+            "Write annotated_detections.mp4, annotated_tracks.mp4, "
+            "annotated_identities.mp4, annotated_calibration.mp4, and "
+            "annotated_pitch.mp4 into the run directory. Overrides "
+            "detection.save_annotated_video, tracking.save_annotated_video, "
+            "jersey_ocr.save_annotated_video, calibration.save_annotated_video, and "
+            "metrics.save_annotated_video when passed."
         ),
     )
     run.add_argument(
@@ -225,6 +227,22 @@ def format_run_summary(manifest: RunManifest) -> str:
                 f"merged={metrics.get('merged_entities_count')} "
                 f"backend={metrics.get('backend_used')}"
             )
+        elif stage.name == "calibrate" and "shots_evaluated" in metrics:
+            lines.append(
+                "    "
+                f"frames={metrics.get('frames_evaluated')} "
+                f"shots={metrics.get('shots_evaluated')} "
+                f"valid={metrics.get('shots_with_valid_homography')} "
+                f"projected={metrics.get('points_projected')} "
+                f"null={metrics.get('points_left_null')}"
+            )
+        elif stage.name == "metrics" and "players_scored" in metrics:
+            lines.append(
+                "    "
+                f"players={metrics.get('players_scored')} "
+                f"samples={metrics.get('total_calibrated_distance_samples')} "
+                f"heatmaps={metrics.get('heatmaps_written')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
     lines.append("note: detect status succeeded means player and ball detection completed.")
     lines.append(
@@ -232,6 +250,13 @@ def format_run_summary(manifest: RunManifest) -> str:
     )
     lines.append(
         "note: jersey_ocr status succeeded means shirt numbers were voted and identities.json was written."
+    )
+    lines.append(
+        "note: calibrate status succeeded means each shot was fitted or left uncalibrated. "
+        "Distance stays null until a shot has a valid homography."
+    )
+    lines.append(
+        "note: metrics status succeeded means distance, speed, sprints, and pitch-plane heatmaps were written."
     )
     return "\n".join(lines)
 

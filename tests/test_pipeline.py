@@ -138,7 +138,15 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert jersey.metrics["backend_used"] == "rapidocr"
     assert jersey.metrics["elapsed_sec"] == jersey.elapsed_sec
     assert manifest.stages[3].name == "calibrate"
-    assert manifest.stages[3].status == STATUS_NOT_IMPLEMENTED
+    assert manifest.stages[3].status == STATUS_SUCCEEDED
+    assert manifest.stages[3].metrics["shots_evaluated"] == 0
+    assert manifest.stages[3].metrics["points_projected"] == 0
+    assert manifest.stages[4].name == "metrics"
+    assert manifest.stages[4].status == STATUS_SUCCEEDED
+    assert manifest.stages[4].metrics["players_scored"] == 0
+    assert manifest.stages[4].metrics["heatmaps_written"] >= 1
+    assert manifest.stages[5].name == "report"
+    assert manifest.stages[5].status == STATUS_NOT_IMPLEMENTED
 
 
 def test_successful_custom_stage_is_recorded(monkeypatch, tmp_path: Path):

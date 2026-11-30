@@ -143,7 +143,9 @@ def test_importing_the_package_does_not_load_ml_stacks():
     env["PYTHONPATH"] = str(REPO_ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
     code = (
         "import football_ai.cli, football_ai.detection.stage, "
-        "football_ai.tracking.stage, football_ai.jersey.stage, football_ai.pipeline, sys\n"
+        "football_ai.tracking.stage, football_ai.jersey.stage, "
+        "football_ai.calibration.stage, football_ai.metrics.stage, "
+        "football_ai.pipeline, sys\n"
         "bad = [name for name in ('torch', 'cv2', 'ultralytics', 'rapidocr_onnxruntime') "
         "if name in sys.modules]\n"
         "raise SystemExit('loaded ' + ','.join(bad) if bad else 0)\n"

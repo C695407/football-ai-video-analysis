@@ -164,6 +164,8 @@ def test_run_cli_overrides_detection_settings(
             seen["annotated"] = context.config.detection.save_annotated_video
             seen["track_annotated"] = context.config.tracking.save_annotated_video
             seen["jersey_annotated"] = context.config.jersey_ocr.save_annotated_video
+            seen["calibration_annotated"] = context.config.calibration.save_annotated_video
+            seen["metrics_annotated"] = context.config.metrics.save_annotated_video
             seen["device"] = context.config.runtime.device
             return StageOutcome(STATUS_SUCCEEDED, "captured overrides")
 
@@ -202,6 +204,8 @@ def test_run_cli_overrides_detection_settings(
         "annotated": True,
         "track_annotated": True,
         "jersey_annotated": True,
+        "calibration_annotated": True,
+        "metrics_annotated": True,
         "device": "cpu",
     }
     manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))

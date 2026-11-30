@@ -1,0 +1,412 @@
+"""Homography, shot cuts, and null positions when the pitch is not visible."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from football_ai.calibration.fit import estimate_homography
+from football_ai.calibration.homography import (
+    EXACT_LENGTH_TOLERANCE_M,
+    RASTER_LENGTH_TOLERANCE_M,
+    dlt_homography,
+    project_points,
+    solve_homography,
+)
+from football_ai.calibration.lines import LineEvidence, detect_lines, line_from_endpoints
+from football_ai.calibration.pitch import pitch_model
+from football_ai.calibration.stage import CalibrateStage
+from football_ai.config import CalibrationConfig, RunConfig, apply_cli_overrides
+from football_ai.detection.types import VideoFrame
+from football_ai.io import jsonl_writer, prepare_run_dir, read_json, read_jsonl
+from football_ai.jersey.ocr import NoOpOCRBackend
+from football_ai.jersey.stage import JerseyOCRStage
+from football_ai.metrics.stage import MetricsStage
+from football_ai.pipeline import PlaceholderStage, RunContext, StageOutcome, execute_run
+from football_ai.schemas import STATUS_NOT_IMPLEMENTED, STATUS_SUCCEEDED, AnalysisWindow
+from football_ai.tracking.stage import TrackStage
+from football_ai.video.probe import VideoMetadata
+from tests.conftest import ffprobe_document, install_ffprobe_json
+
+# Mild broadcast trapezoid. Near touchline is the lower edge (larger pixel y).
+_CORNERS_PX = np.array([[80.0, 320.0], [560.0, 320.0], [470.0, 40.0], [170.0, 40.0]], dtype=np.float64)
+_CORNERS_M = np.array([[0.0, 0.0], [105.0, 0.0], [105.0, 68.0], [0.0, 68.0]], dtype=np.float64)
+# A wider, less skewed view so the NumPy Hough families stay separable.
+_RASTER_PX = np.array([[40.0, 340.0], [600.0, 340.0], [560.0, 30.0], [80.0, 30.0]], dtype=np.float64)
+
+
+def _settings(**overrides: object) -> CalibrationConfig:
+    return replace(CalibrationConfig(), max_frames_per_shot=1, **overrides)
+
+
+def _context(tmp_path: Path, config: RunConfig) -> RunContext:
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    paths = prepare_run_dir(tmp_path / "run")
+    metadata = VideoMetadata(
+        path=video,
+        format_name="mp4",
+        duration_sec=10.0,
+        width=640,
+        height=360,
+        fps=25.0,
+        frame_count=250,
+        frame_count_estimated=False,
+        video_codec="h264",
+        audio_codec=None,
+        has_audio=False,
+        file_size_bytes=1000,
+    )
+    return RunContext(
+        config=config,
+        metadata=metadata,
+        paths=paths,
+        window=AnalysisWindow(0.0, None, 0.0, metadata.duration_sec),
+        run_id="calibrate-unit",
+    )
+
+
+def _paint(image: np.ndarray, start: np.ndarray, end: np.ndarray, radius: int = 2) -> None:
+    steps = max(int(np.linalg.norm(end - start)), 1)
+    height, width = image.shape[:2]
+    for scale in np.linspace(0.0, 1.0, max(steps, 2)):
+        x_coord, y_coord = start * (1.0 - scale) + end * scale
+        xi = int(round(float(x_coord)))
+        yi = int(round(float(y_coord)))
+        image[
+            max(0, yi - radius) : min(height, yi + radius + 1),
+            max(0, xi - radius) : min(width, xi + radius + 1),
+        ] = (255, 255, 255)
+
+
+def render_pitch(corners_px: np.ndarray, *, extend_halfway: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Draw a 105 m x 68 m pitch. Returns BGR image and pixels-to-meters homography."""
+
+    homography = dlt_homography(corners_px, _CORNERS_M)
+    inverse = dlt_homography(_CORNERS_M, corners_px)
+    model = pitch_model(105.0, 68.0)
+    image = np.zeros((360, 640, 3), dtype=np.uint8)
+    image[:] = (40, 140, 50)
+    for segment in model.segments:
+        start = project_points(inverse, np.array([segment.start], dtype=np.float64))[0]
+        end = project_points(inverse, np.array([segment.end], dtype=np.float64))[0]
+        if extend_halfway and segment.name == "halfway":
+            direction = end - start
+            direction = direction / np.linalg.norm(direction)
+            start = start - direction * 28.0
+            end = end + direction * 28.0
+        _paint(image, start, end, 2)
+    angles = np.linspace(0.0, 2.0 * np.pi, 200, endpoint=False)
+    circle = np.stack([52.5 + 9.15 * np.cos(angles), 34.0 + 9.15 * np.sin(angles)], axis=1)
+    pixels = project_points(inverse, circle)
+    for index in range(len(pixels)):
+        _paint(image, pixels[index], pixels[(index + 1) % len(pixels)], 1)
+    return image, homography
+
+
+def _white_and_lines(inverse: np.ndarray) -> tuple[list, np.ndarray]:
+    model = pitch_model(105.0, 68.0)
+    lines = []
+    samples: list[np.ndarray] = []
+    for segment in model.segments:
+        start_m = np.array(segment.start, dtype=np.float64)
+        end_m = np.array(segment.end, dtype=np.float64)
+        start = project_points(inverse, start_m.reshape(1, 2))[0]
+        end = project_points(inverse, end_m.reshape(1, 2))[0]
+        line = line_from_endpoints(float(start[0]), float(start[1]), float(end[0]), float(end[1]))
+        assert line is not None
+        lines.append(line)
+        for scale in np.linspace(0.0, 1.0, 24):
+            meters = start_m * (1.0 - scale) + end_m * scale
+            samples.append(project_points(inverse, meters.reshape(1, 2))[0])
+    angles = np.linspace(0.0, 2.0 * np.pi, 80, endpoint=False)
+    circle = np.stack([52.5 + 9.15 * np.cos(angles), 34.0 + 9.15 * np.sin(angles)], axis=1)
+    samples.extend(project_points(inverse, circle))
+    return lines, np.asarray(samples, dtype=np.float64)
+
+
+def _row(frame: int, shot: int, box: tuple[float, float, float, float], *, cls: str = "player") -> dict:
+    return {
+        "frame_idx": frame,
+        "timestamp_sec": frame / 25.0,
+        "shot_id": shot,
+        "tracks": [
+            {
+                "track_id": 1,
+                "entity_id": 1,
+                "class_name": cls,
+                "team_id": 0,
+                "bbox_xyxy": list(box),
+                "confidence": 0.9,
+                "jersey_number": None,
+                "player_key": "E1",
+            }
+        ],
+    }
+
+
+def _box_at(foot_xy: tuple[float, float]) -> tuple[float, float, float, float]:
+    x_coord, y_coord = foot_xy
+    return (x_coord - 8.0, y_coord - 40.0, x_coord + 8.0, y_coord)
+
+
+def _frames(images: dict[int, np.ndarray]):
+    def factory(context, indexes):
+        del context
+        return [VideoFrame(index=index, timestamp_sec=index / 25.0, image=images[index]) for index in indexes]
+
+    return factory
+
+
+def test_exact_correspondences_recover_pitch_length_and_width():
+    homography = dlt_homography(_CORNERS_PX, _CORNERS_M)
+    projected = project_points(homography, _CORNERS_PX)
+    assert np.allclose(projected, _CORNERS_M, atol=EXACT_LENGTH_TOLERANCE_M)
+    length = float(np.linalg.norm(projected[1] - projected[0]))
+    width = float(np.linalg.norm(projected[3] - projected[0]))
+    assert length == pytest.approx(105.0, abs=EXACT_LENGTH_TOLERANCE_M)
+    assert width == pytest.approx(68.0, abs=EXACT_LENGTH_TOLERANCE_M)
+
+
+def test_known_line_endpoints_project_the_touchline_to_105_meters():
+    inverse = dlt_homography(_CORNERS_M, _CORNERS_PX)
+    lines, white = _white_and_lines(inverse)
+    fit = estimate_homography(lines, white, (640, 360), pitch_model(105.0, 68.0), CalibrationConfig())
+    assert fit.valid is True
+    assert fit.reason == "ok"
+    assert fit.homography is not None
+    ends = project_points(fit.homography, _CORNERS_PX[:2])
+    length = float(np.linalg.norm(ends[1] - ends[0]))
+    side = project_points(fit.homography, _CORNERS_PX[[0, 3]])
+    width = float(np.linalg.norm(side[1] - side[0]))
+    assert length == pytest.approx(105.0, abs=EXACT_LENGTH_TOLERANCE_M)
+    assert width == pytest.approx(68.0, abs=EXACT_LENGTH_TOLERANCE_M)
+
+
+def test_rendered_pitch_length_stays_inside_the_raster_tolerance():
+    image, _homography = render_pitch(_RASTER_PX, extend_halfway=True)
+    evidence = detect_lines(image, CalibrationConfig())
+    assert evidence is not None
+    assert len(evidence.lines) >= 4
+    fit = estimate_homography(
+        evidence.lines,
+        evidence.white_xy,
+        (640, 360),
+        pitch_model(105.0, 68.0),
+        CalibrationConfig(),
+    )
+    assert fit.valid is True, fit.reason
+    assert fit.homography is not None
+    ends = project_points(fit.homography, _RASTER_PX[:2])
+    length = float(np.linalg.norm(ends[1] - ends[0]))
+    assert length == pytest.approx(105.0, abs=RASTER_LENGTH_TOLERANCE_M)
+
+
+def test_solve_homography_uses_opencv_when_a_module_is_injected():
+    class _Cv2:
+        RANSAC = 8
+        calls = 0
+
+        def findHomography(self, src, dst, method, reproj_threshold=None):
+            del method, reproj_threshold
+            self.calls += 1
+            return dlt_homography(src, dst), None
+
+    module = _Cv2()
+    solved = solve_homography(_CORNERS_PX, _CORNERS_M, cv2_module=module)
+    assert module.calls == 1
+    assert np.allclose(project_points(solved, _CORNERS_PX), _CORNERS_M, atol=EXACT_LENGTH_TOLERANCE_M)
+
+
+def test_closeup_without_lines_stays_null(tmp_path: Path):
+    image = np.zeros((360, 640, 3), dtype=np.uint8)
+    image[:] = (30, 40, 20)
+    config = replace(RunConfig(), calibration=_settings())
+    context = _context(tmp_path, config)
+    with jsonl_writer(context.paths.tracks) as write:
+        write(_row(0, 0, _box_at((320.0, 200.0))))
+    outcome = CalibrateStage(frame_source_factory=_frames({0: image})).run(context)
+    assert outcome.status == STATUS_SUCCEEDED
+    saved = read_jsonl(context.paths.tracks)
+    assert saved[0]["tracks"][0]["pitch_x_m"] is None
+    assert saved[0]["tracks"][0]["pitch_y_m"] is None
+    assert saved[0]["tracks"][0]["player_key"] == "E1"
+    document = read_json(context.paths.calibration)
+    assert document["distance_unit"] == "m"
+    assert document["shots"][0]["valid"] is False
+    assert document["shots"][0]["homography"] is None
+    assert outcome.metrics["points_projected"] == 0
+    assert outcome.metrics["points_left_null"] == 1
+    assert outcome.metrics["shots_with_valid_homography"] == 0
+
+
+def test_shot_cut_invalidates_the_homography_and_drops_the_jump(tmp_path: Path):
+    pitch, _homography = render_pitch(_RASTER_PX, extend_halfway=True)
+    closeup = np.zeros_like(pitch)
+    closeup[:] = (20, 30, 25)
+    inverse = dlt_homography(_CORNERS_M, _RASTER_PX)
+    stay = project_points(inverse, np.array([[20.0, 34.0]]))[0]
+    jumped = project_points(inverse, np.array([[95.0, 34.0]]))[0]
+    images = {0: pitch, 1: pitch, 2: closeup, 3: closeup}
+    config = replace(RunConfig(), calibration=_settings())
+    context = _context(tmp_path, config)
+    feet = {
+        0: (float(stay[0]), float(stay[1])),
+        1: (float(stay[0]), float(stay[1])),
+        2: (float(jumped[0]), float(jumped[1])),
+        3: (float(jumped[0]), float(jumped[1])),
+    }
+    with jsonl_writer(context.paths.tracks) as write:
+        for frame, shot in ((0, 0), (1, 0), (2, 1), (3, 1)):
+            write(_row(frame, shot, _box_at(feet[frame])))
+    outcome = CalibrateStage(frame_source_factory=_frames(images)).run(context)
+    assert outcome.status == STATUS_SUCCEEDED
+    document = read_json(context.paths.calibration)
+    assert [shot["shot_id"] for shot in document["shots"]] == [0, 1]
+    assert document["shots"][0]["valid"] is True
+    assert document["shots"][0]["homography"] is not None
+    assert document["shots"][1]["valid"] is False
+    assert document["shots"][1]["homography"] is None
+    saved = read_jsonl(context.paths.tracks)
+    assert saved[0]["tracks"][0]["pitch_x_m"] == pytest.approx(20.0, abs=RASTER_LENGTH_TOLERANCE_M)
+    assert saved[1]["tracks"][0]["pitch_y_m"] is not None
+    assert saved[2]["tracks"][0]["pitch_x_m"] is None
+    assert saved[2]["tracks"][0]["pitch_y_m"] is None
+    assert saved[3]["tracks"][0]["pitch_x_m"] is None
+    metrics = MetricsStage().run(context)
+    summary = read_json(context.paths.metrics_summary)
+    assert summary["distance_unit"] == "m"
+    assert summary["speed_unit"] == "m/s"
+    # Two calibrated samples at the same meter point. The pixel jump on the
+    # next shot is uncalibrated, so it is not 75 m of running.
+    assert summary["players"][0]["distance_m"] == pytest.approx(0.0, abs=0.05)
+    assert summary["players"][0]["sprint_count"] == 0
+
+
+def test_missing_frames_leave_coordinates_null_instead_of_guessing(tmp_path: Path):
+    config = replace(RunConfig(), calibration=_settings())
+    context = _context(tmp_path, config)
+    with jsonl_writer(context.paths.tracks) as write:
+        write(_row(0, 0, _box_at((100.0, 80.0))))
+        write(_row(1, 1, _box_at((400.0, 80.0))))
+    outcome = CalibrateStage().run(context)
+    assert outcome.status == STATUS_SUCCEEDED
+    assert "null" in outcome.message
+    saved = read_jsonl(context.paths.tracks)
+    for row in saved:
+        assert row["tracks"][0]["pitch_x_m"] is None
+        assert row["tracks"][0]["pitch_y_m"] is None
+    document = read_json(context.paths.calibration)
+    assert [shot["homography"] for shot in document["shots"]] == [None, None]
+
+
+def test_detect_track_calibrate_metrics_on_a_non_ascii_path(monkeypatch, tmp_path: Path):
+    video = tmp_path / "中文比赛.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document(width=640, height=360, nb_frames="250"))
+    image, inverse_ready = render_pitch(_RASTER_PX, extend_halfway=True)
+    inverse = dlt_homography(_CORNERS_M, _RASTER_PX)
+    del inverse_ready
+    rows = []
+    images: dict[int, np.ndarray] = {}
+    for index in range(6):
+        meters = np.array([[30.0 + index * 2.0, 34.0]], dtype=np.float64)
+        foot = project_points(inverse, meters)[0]
+        images[index] = image
+        # Wide enough that a ~10 px step still overlaps the previous box.
+        box = (float(foot[0]) - 24.0, float(foot[1]) - 60.0, float(foot[0]) + 24.0, float(foot[1]))
+        rows.append(
+            {
+                "frame_idx": index,
+                "timestamp_sec": index * 0.2,
+                "detections": [
+                    {
+                        "bbox_xyxy": list(box),
+                        "confidence": 0.95,
+                        "class_id": 0,
+                        "class_name": "player",
+                    }
+                ],
+            }
+        )
+
+    class _FakeDetect:
+        name = "detect"
+
+        def is_enabled(self, config) -> bool:
+            del config
+            return True
+
+        def run(self, context) -> StageOutcome:
+            with jsonl_writer(context.paths.detections) as write:
+                for row in rows:
+                    write(row)
+            return StageOutcome(STATUS_SUCCEEDED, "mocked detect", metrics={"frames_processed": 6})
+
+    config = apply_cli_overrides(RunConfig(), video_path=str(video))
+    config = replace(
+        config,
+        calibration=replace(config.calibration, max_frames_per_shot=1),
+        jersey_ocr=replace(config.jersey_ocr, backend="noop"),
+        tracking=replace(config.tracking, shot_cut_enabled=True),
+    )
+    output = tmp_path / "输出"
+    manifest = execute_run(
+        config,
+        run_dir=output,
+        run_id="phase5",
+        stages=[
+            _FakeDetect(),
+            TrackStage(frame_source_factory=_frames(images)),
+            JerseyOCRStage(backend=NoOpOCRBackend(), frame_source_factory=_frames(images)),
+            CalibrateStage(frame_source_factory=_frames(images)),
+            MetricsStage(),
+            PlaceholderStage("report"),
+        ],
+    )
+    assert [stage.status for stage in manifest.stages[:5]] == [STATUS_SUCCEEDED] * 5
+    assert manifest.stages[5].status == STATUS_NOT_IMPLEMENTED
+    assert manifest.video_path.endswith("中文比赛.mp4")
+    assert str(output) in manifest.output_dir or output.name in manifest.output_dir
+    calibration = read_json(output / "calibration.json")
+    assert calibration["shots"][0]["valid"] is True
+    assert calibration["distance_unit"] == "m"
+    tracks = read_jsonl(output / "tracks.jsonl")
+    player = tracks[0]["tracks"][0]
+    assert player["pitch_x_m"] is not None and player["pitch_y_m"] is not None
+    assert player["player_key"]
+    summary = read_json(output / "metrics_summary.json")
+    assert summary["distance_unit"] == "m"
+    assert summary["speed_unit"] == "m/s"
+    scored = summary["players"][0]
+    assert scored["distance_m"] == pytest.approx(10.0, abs=RASTER_LENGTH_TOLERANCE_M)
+    assert scored["max_speed_mps"] == pytest.approx(10.0, abs=2.0)
+    assert scored["sprint_count"] == 1
+    assert scored["distance_m"] != scored["track_id"]
+    heatmaps = read_json(output / "heatmaps" / "index.json")
+    assert heatmaps["plane"] == "pitch_meters"
+    assert heatmaps["distance_unit"] == "m"
+    overview = output / "heatmaps" / "overview.png"
+    assert overview.read_bytes().startswith(b"\x89PNG")
+    on_disk = read_json(output / "run_manifest.json")
+    assert on_disk["artifacts"]["calibration"] == "calibration.json"
+    assert on_disk["artifacts"]["heatmaps"] == "heatmaps/index.json"
+    calibrate_metrics = on_disk["stages"][3]["metrics"]
+    assert calibrate_metrics["shots_with_valid_homography"] == 1
+    assert calibrate_metrics["points_projected"] >= 6
+    assert "elapsed_sec" in calibrate_metrics
+    metrics_record = on_disk["stages"][4]["metrics"]
+    assert metrics_record["players_scored"] == 1
+    assert metrics_record["heatmaps_written"] >= 1
+    assert metrics_record["total_calibrated_distance_samples"] >= 6
+
+
+def test_mask_only_evidence_has_no_lines():
+    image, _homography = render_pitch(_RASTER_PX, extend_halfway=True)
+    evidence = detect_lines(image, CalibrationConfig(), include_lines=False)
+    assert isinstance(evidence, LineEvidence)
+    assert evidence.lines == ()
+    assert evidence.white_count >= 80

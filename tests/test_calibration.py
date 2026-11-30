@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from football_ai.calibration.fit import estimate_homography
+from football_ai.calibration.fit import HomographyFit, _has_conflicting_scale, estimate_homography, same_pitch_scale
 from football_ai.calibration.homography import (
     EXACT_LENGTH_TOLERANCE_M,
     RASTER_LENGTH_TOLERANCE_M,
@@ -18,7 +18,7 @@ from football_ai.calibration.homography import (
 )
 from football_ai.calibration.lines import LineEvidence, detect_lines, line_from_endpoints
 from football_ai.calibration.pitch import pitch_model
-from football_ai.calibration.stage import CalibrateStage
+from football_ai.calibration.stage import CalibrateStage, _choose_shot_fit
 from football_ai.config import CalibrationConfig, RunConfig, apply_cli_overrides
 from football_ai.detection.types import VideoFrame
 from football_ai.io import jsonl_writer, prepare_run_dir, read_json, read_jsonl
@@ -184,6 +184,113 @@ def test_known_line_endpoints_project_the_touchline_to_105_meters():
     width = float(np.linalg.norm(side[1] - side[0]))
     assert length == pytest.approx(105.0, abs=EXACT_LENGTH_TOLERANCE_M)
     assert width == pytest.approx(68.0, abs=EXACT_LENGTH_TOLERANCE_M)
+
+
+def _compose(transform: np.ndarray, homography: np.ndarray) -> np.ndarray:
+    composed = transform @ homography
+    return composed / composed[2, 2]
+
+
+def test_mirror_and_small_shift_are_not_a_different_pitch_scale():
+    """A penalty-area fit must survive a mirror, a flip, or a one-meter shift.
+
+    This is the start-60 failure: quality about 0.80 and a few centimeters of
+    error, discarded because a near-equivalent rival fell inside the 0.08
+    margin. A doubled scale is a real conflict. A 43 m error never gets that far.
+    """
+
+    inverse = dlt_homography(_CORNERS_M, _CORNERS_PX)
+    lines, white = _white_and_lines(inverse)
+    settings = CalibrationConfig()
+    fit = estimate_homography(lines, white, (640, 360), pitch_model(105.0, 68.0), settings)
+    assert fit.valid is True, fit.reason
+    assert fit.homography is not None
+    assert fit.median_error_m < 0.25
+    base = fit.homography
+    mirror_x = _compose(np.array([[-1.0, 0.0, 105.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]), base)
+    mirror_y = _compose(np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 68.0], [0.0, 0.0, 1.0]]), base)
+    shift = _compose(np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]), base)
+    doubled = _compose(np.array([[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]]), base)
+    assert same_pitch_scale(base, mirror_x, (640, 360), settings)
+    assert same_pitch_scale(base, mirror_y, (640, 360), settings)
+    assert same_pitch_scale(base, shift, (640, 360), settings)
+    assert same_pitch_scale(base, doubled, (640, 360), settings) is False
+
+    stacked = np.stack([base, mirror_x, doubled])
+    ratios = np.array([0.80, 0.75, 0.74])
+    medians = np.array([0.045, 0.050, 0.060])
+    assert (
+        _has_conflicting_scale(0, [0, 1], stacked, ratios, medians, (640, 360), settings) is False
+    )
+    assert _has_conflicting_scale(0, [0, 2], stacked, ratios, medians, (640, 360), settings) is True
+    weak_median = np.array([0.045, 0.050, 1.20])
+    weak_ratio = np.array([0.80, 0.75, 0.74])
+    assert (
+        _has_conflicting_scale(0, [0, 2], stacked, weak_ratio, weak_median, (640, 360), settings)
+        is False
+    )
+    # A rival that blows up inside the frame is not a second pitch size.
+    unstable = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1e-4, -0.018]])
+    unstable_stack = np.stack([base, unstable])
+    assert (
+        _has_conflicting_scale(
+            0,
+            [0, 1],
+            unstable_stack,
+            np.array([0.80, 0.76]),
+            np.array([0.045, 0.080]),
+            (640, 360),
+            settings,
+        )
+        is False
+    )
+
+    scrambled = np.column_stack(
+        [np.linspace(0.0, 639.0, 80), np.linspace(20.0, 340.0, 80)]
+    )
+    poor = estimate_homography(lines, scrambled, (640, 360), pitch_model(105.0, 68.0), settings)
+    assert poor.valid is False
+    assert poor.reason == "below_quality_threshold"
+    assert poor.homography is None
+
+
+def test_shot_accepts_frames_that_only_lost_to_a_mirror():
+    """Several frames of one shot can each be marked ambiguous and still agree."""
+
+    inverse = dlt_homography(_CORNERS_M, _CORNERS_PX)
+    lines, white = _white_and_lines(inverse)
+    settings = CalibrationConfig()
+    fit = estimate_homography(lines, white, (640, 360), pitch_model(105.0, 68.0), settings)
+    assert fit.homography is not None
+    mirror = _compose(
+        np.array([[-1.0, 0.0, 105.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+        fit.homography,
+    )
+    doubled = _compose(np.array([[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]]), fit.homography)
+    ambiguous = [
+        HomographyFit(False, fit.homography, 0.80, 0.80, 0.045, "ambiguous"),
+        HomographyFit(False, mirror, 0.77, 0.77, 0.060, "ambiguous"),
+    ]
+    chosen = _choose_shot_fit(ambiguous, (640, 360), settings)
+    assert chosen is not None
+    assert chosen.valid is True
+    assert chosen.reason == "ok"
+    assert chosen.median_error_m == pytest.approx(0.045)
+
+    conflict = [
+        HomographyFit(False, fit.homography, 0.80, 0.80, 0.045, "ambiguous"),
+        HomographyFit(False, doubled, 0.78, 0.78, 0.080, "ambiguous"),
+    ]
+    rejected = _choose_shot_fit(conflict, (640, 360), settings)
+    assert rejected is not None
+    assert rejected.valid is False
+    assert rejected.reason == "ambiguous"
+
+    poor = [HomographyFit(False, None, 0.348, 0.348, 43.01, "below_quality_threshold")]
+    kept_out = _choose_shot_fit(poor, (640, 360), settings)
+    assert kept_out is not None
+    assert kept_out.valid is False
+    assert kept_out.reason == "below_quality_threshold"
 
 
 def test_right_end_lines_still_meet_the_touchline():

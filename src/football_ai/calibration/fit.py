@@ -4,8 +4,9 @@ Each pair of line families suggests a quadrilateral. That quadrilateral is
 tried against the standard markings (touchlines plus a pair of constant-x
 lines such as the goal lines, the halfway line, or a penalty line). The
 hypothesis whose white pixels land on those markings wins. A close second
-hypothesis with a different scale is rejected: a boundary-only view does not
-reveal whether the camera sees the whole pitch, and this stage does not guess.
+hypothesis is rejected only when it changes distances between the same image
+points. A mirror, a flipped axis, or a shift of about a meter is the same
+pitch and is kept.
 """
 
 from __future__ import annotations
@@ -23,7 +24,12 @@ from football_ai.config import CalibrationConfig
 
 @dataclass(frozen=True)
 class HomographyFit:
-    """One shot or frame. ``homography`` is null when ``valid`` is false."""
+    """One shot or frame.
+
+    ``homography`` is null when the fit cannot be used. An ``ambiguous`` fit
+    still keeps the leading matrix so a shot can accept it when other frames
+    agree on the same distances.
+    """
 
     valid: bool
     homography: np.ndarray | None
@@ -89,11 +95,18 @@ def estimate_homography(
     order = np.argsort(-ratios)
     ranked = [int(index) for index in order if keep[index]]
     best_index = ranked[0]
-    rival = _different_scale(best_index, ranked, homographies, candidates, settings)
-    if rival is not None and ratios[best_index] - ratios[rival] < settings.ambiguity_margin:
+    if _has_conflicting_scale(
+        best_index,
+        ranked,
+        homographies,
+        ratios,
+        medians,
+        image_size,
+        settings,
+    ):
         return HomographyFit(
             valid=False,
-            homography=None,
+            homography=homographies[best_index],
             quality=float(ratios[best_index]),
             inlier_ratio=float(ratios[best_index]),
             median_error_m=float(medians[best_index]),
@@ -417,44 +430,137 @@ def _segments_cross(a: np.ndarray, b: np.ndarray, c: np.ndarray, d: np.ndarray) 
     return side(a, b, c) * side(a, b, d) < 0.0 and side(c, d, a) * side(c, d, b) < 0.0
 
 
-def _different_scale(
+# A rival is a second pitch size only when its median error is still in this
+# class. An inlier ratio can stay high while the error is many times worse,
+# because the 0.8 m gate counts a point that merely lands near some marking.
+_MEDIAN_RIVAL_SLACK_M = 0.25
+# Distances may differ by about a meter of paint, or by this fraction, and
+# still be the same physical pitch. A half-pitch span is far outside either.
+_SCALE_FACTOR_TOLERANCE = 0.10
+
+
+def _has_conflicting_scale(
     best_index: int,
     ranked: list[int],
     homographies: np.ndarray,
-    candidates: list[tuple[np.ndarray, np.ndarray]],
+    ratios: np.ndarray,
+    medians: np.ndarray,
+    image_size: tuple[int, int],
     settings: CalibrationConfig,
-) -> int | None:
-    """Return another high-scoring homography that implies a different pitch size.
+) -> bool:
+    """True when a close second score implies a different meter scale.
 
-    A reflection, or a second quad of the same markings, keeps every distance
-    and is not a second guess. A half-pitch or penalty-box span changes those
-    distances. Thick raster lines can shift a corner by about a meter; that
-    is still the same scale.
+    A mirror, a flipped axis, or a shift of about a meter keeps every distance
+    and is not a conflict. Comparing the other homography on the winner's four
+    quad corners does not: those corners often sit where a near-equivalent
+    matrix is unstable, so a 5 cm fit was discarded as ``ambiguous``.
     """
 
-    probe = candidates[best_index][1]
-    center = probe.mean(axis=0, keepdims=True)
-    probe_pixels = np.vstack([probe, center])
-    best_meters = project_points(homographies[best_index], probe_pixels)
-    best_scale = _pairwise_scale(best_meters)
-    if not np.isfinite(best_scale):
-        return ranked[1] if len(ranked) > 1 else None
-    tolerance = max(settings.same_solution_tol_m, 0.05 * best_scale)
+    best_ratio = float(ratios[best_index])
+    best_median = float(medians[best_index])
     for index in ranked[1:]:
-        other = project_points(homographies[index], probe_pixels)
-        other_scale = _pairwise_scale(other)
-        if not np.isfinite(other_scale):
-            return index
-        if abs(best_scale - other_scale) > tolerance:
-            return index
-    return None
+        if best_ratio - float(ratios[index]) >= settings.ambiguity_margin:
+            break
+        if not _median_is_competitive(best_median, float(medians[index])):
+            continue
+        if _scale_disagrees(
+            homographies[best_index],
+            homographies[index],
+            image_size,
+            settings,
+        ):
+            return True
+    return False
 
 
-def _pairwise_scale(meters: np.ndarray) -> float:
-    if not np.isfinite(meters).all():
-        return float("nan")
-    deltas = meters[:, None, :] - meters[None, :, :]
-    return float(np.max(np.linalg.norm(deltas, axis=2)))
+def _median_is_competitive(best_median: float, other_median: float) -> bool:
+    if not np.isfinite(best_median) or not np.isfinite(other_median):
+        return False
+    limit = max(best_median + _MEDIAN_RIVAL_SLACK_M, best_median * 3.0)
+    return other_median <= limit
+
+
+def same_pitch_scale(
+    first: np.ndarray,
+    second: np.ndarray,
+    image_size: tuple[int, int],
+    settings: CalibrationConfig,
+) -> bool:
+    """True when both matrices give the same distances to an interior grid.
+
+    The grid stays inside the frame, so a reflection or a one-meter shift
+    agrees and a half-pitch versus full-pitch mapping does not. A rival that
+    does not project the grid is not treated as agreement.
+    """
+
+    measured = _measured_scale(first, second, image_size)
+    if measured is None:
+        return False
+    factor, absolute = measured
+    if absolute <= settings.same_solution_tol_m:
+        return True
+    return abs(factor - 1.0) <= _SCALE_FACTOR_TOLERANCE
+
+
+def _scale_disagrees(
+    first: np.ndarray,
+    second: np.ndarray,
+    image_size: tuple[int, int],
+    settings: CalibrationConfig,
+) -> bool:
+    """True only when the two matrices imply different meter distances.
+
+    A rival that blows up on the comparison grid is not evidence of a second
+    pitch size. That used to reject a 5 cm fit whenever the runner-up was
+    unstable at the winner's quad corners.
+    """
+
+    measured = _measured_scale(first, second, image_size)
+    if measured is None:
+        return False
+    factor, absolute = measured
+    if absolute <= settings.same_solution_tol_m:
+        return False
+    return abs(factor - 1.0) > _SCALE_FACTOR_TOLERANCE
+
+
+def _measured_scale(
+    first: np.ndarray,
+    second: np.ndarray,
+    image_size: tuple[int, int],
+) -> tuple[float, float] | None:
+    width, height = image_size
+    if width < 2 or height < 2:
+        return None
+    xs = np.linspace(width * 0.2, width * 0.8, 5)
+    ys = np.linspace(height * 0.2, height * 0.8, 5)
+    grid = np.array([(x_coord, y_coord) for y_coord in ys for x_coord in xs], dtype=np.float64)
+    first_meters = project_points(first, grid)
+    second_meters = project_points(second, grid)
+    finite = np.isfinite(first_meters).all(axis=1) & np.isfinite(second_meters).all(axis=1)
+    finite &= np.linalg.norm(first_meters, axis=1) < 400.0
+    finite &= np.linalg.norm(second_meters, axis=1) < 400.0
+    kept = np.flatnonzero(finite)
+    if kept.size < 6:
+        return None
+    first_pairs = _pair_distances(first_meters[kept])
+    second_pairs = _pair_distances(second_meters[kept])
+    long = first_pairs >= 8.0
+    if int(long.sum()) < 8:
+        long = first_pairs >= 2.0
+    if not np.any(long):
+        return None
+    factor = float(np.median(second_pairs[long] / np.maximum(first_pairs[long], 1e-6)))
+    absolute = float(np.median(np.abs(first_pairs[long] - second_pairs[long])))
+    if not np.isfinite(factor) or not np.isfinite(absolute):
+        return None
+    return factor, absolute
+
+
+def _pair_distances(points: np.ndarray) -> np.ndarray:
+    deltas = points[:, None, :] - points[None, :, :]
+    matrix = np.linalg.norm(deltas, axis=2)
+    return matrix[np.triu_indices(len(points), k=1)]
 
 
 def _refine_if_better(

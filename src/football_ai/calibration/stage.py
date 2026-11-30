@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from football_ai.calibration.annotate import ANNOTATED_CALIBRATION_NAME
-from football_ai.calibration.fit import HomographyFit, estimate_homography, score_homography
+from football_ai.calibration.fit import HomographyFit, estimate_homography, same_pitch_scale, score_homography
 from football_ai.calibration.homography import project_points
 from football_ai.calibration.lines import LineEvidence, detect_lines
 from football_ai.calibration.pitch import PitchModel, pitch_model
@@ -253,7 +253,6 @@ def _fit_one_shot(
                 image_size = (int(array.shape[1]), int(array.shape[0]))
 
     candidate_slots = set(_even_slots(len(pairs), settings.max_frames_per_shot))
-    fits: list[HomographyFit] = []
     attempts: list[HomographyFit] = []
     if image_size is not None:
         for slot in sorted(candidate_slots):
@@ -265,19 +264,14 @@ def _fit_one_shot(
             if detailed is None or len(detailed.lines) < 4:
                 continue
             previews[slot] = detailed
-            fit = estimate_homography(detailed.lines, detailed.white_xy, image_size, model, settings)
-            attempts.append(fit)
-            if fit.valid and fit.homography is not None:
-                fits.append(fit)
+            attempts.append(
+                estimate_homography(detailed.lines, detailed.white_xy, image_size, model, settings)
+            )
 
-    best: HomographyFit | None = None
-    if fits:
-        best = max(fits, key=lambda item: item.quality)
-    elif attempts:
-        best = max(attempts, key=lambda item: item.quality)
+    best = _choose_shot_fit(attempts, image_size, settings)
     valid_frames: list[int] = []
     accepted: dict[int, np.ndarray] = {}
-    if best is not None and best.homography is not None:
+    if best is not None and best.valid and best.homography is not None:
         for slot, (_row, _image) in enumerate(pairs):
             evidence = previews[slot]
             if evidence is None or evidence.white_count < settings.min_white_pixels or len(evidence.white_xy) == 0:
@@ -298,7 +292,7 @@ def _fit_one_shot(
         "quality": None if best is None else round(float(best.quality), 6),
         "inlier_ratio": None if best is None else round(float(best.inlier_ratio), 6),
         "median_error_m": _finite_or_none(None if best is None else best.median_error_m),
-        "reason": "no_frames" if image_size is None else (best.reason if best is not None else "no_lines"),
+        "reason": _shot_reason(image_size, best, valid_frames),
         "homography": _matrix(best.homography) if valid_frames and best is not None else None,
         "frame_start": frame_indexes[0] if frame_indexes else None,
         "frame_end": frame_indexes[-1] if frame_indexes else None,
@@ -306,9 +300,74 @@ def _fit_one_shot(
         "frames_valid": len(valid_frames),
         "valid_frame_idxs": valid_frames,
     }
-    if not valid_frames and best is not None and best.valid:
-        record["reason"] = "frame_rejected"
     return record, accepted
+
+
+def _choose_shot_fit(
+    attempts: Sequence[HomographyFit],
+    image_size: tuple[int, int] | None,
+    settings: CalibrationConfig,
+) -> HomographyFit | None:
+    """Pick one homography for the shot.
+
+    A frame that already passed is used as-is. Otherwise, when several frames
+    each lost only to a near-equivalent rival but their winning matrices agree
+    on distances, that shared calibration is accepted. One disagreeing frame
+    does not outvote the rest. A high-error fit is never promoted.
+    """
+
+    if not attempts:
+        return None
+    valid = [fit for fit in attempts if fit.valid and fit.homography is not None]
+    if valid:
+        return max(valid, key=lambda fit: fit.quality)
+    strong = [
+        fit
+        for fit in attempts
+        if fit.homography is not None
+        and fit.quality >= settings.quality_threshold
+        and np.isfinite(fit.median_error_m)
+        and fit.median_error_m <= settings.max_median_error_m
+    ]
+    if image_size is not None and len(strong) >= 2:
+        chosen = max(strong, key=lambda fit: fit.quality)
+        chosen_h = chosen.homography
+        others = [fit for fit in strong if fit is not chosen and fit.homography is not None]
+        agreeing = [
+            fit
+            for fit in others
+            if chosen_h is not None
+            and fit.homography is not None
+            and same_pitch_scale(chosen_h, fit.homography, image_size, settings)
+        ]
+        # One frame can lose to a different-scale rival and still be ignored
+        # when the other frames share a calibration.
+        if agreeing:
+            return HomographyFit(
+                valid=True,
+                homography=chosen.homography,
+                quality=chosen.quality,
+                inlier_ratio=chosen.inlier_ratio,
+                median_error_m=chosen.median_error_m,
+                reason="ok",
+            )
+    return max(attempts, key=lambda fit: fit.quality)
+
+
+def _shot_reason(
+    image_size: tuple[int, int] | None,
+    best: HomographyFit | None,
+    valid_frames: Sequence[int],
+) -> str:
+    if image_size is None:
+        return "no_frames"
+    if best is None:
+        return "no_lines"
+    if valid_frames:
+        return "ok" if best.valid else best.reason
+    if best.valid:
+        return "frame_rejected"
+    return best.reason
 
 
 def _even_slots(count: int, limit: int) -> list[int]:

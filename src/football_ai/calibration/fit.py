@@ -5,8 +5,10 @@ tried against the standard markings (touchlines plus a pair of constant-x
 lines such as the goal lines, the halfway line, or a penalty line). The
 hypothesis whose white pixels land on those markings wins. A close second
 hypothesis is rejected only when it changes distances between the same image
-points. A mirror, a flipped axis, or a shift of about a meter is the same
-pitch and is kept.
+points and those points are not the same pixel quad. A mirror, a flipped
+axis, or a shift of about a meter is the same pitch and is kept. Two labels
+for one quad, such as the 16.5 m penalty depth and a 36 m or 47 m span, are
+one geometry; the penalty depth is kept.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import numpy as np
 
 from football_ai.calibration.homography import dlt_homography, project_batch, project_points, solve_homography
 from football_ai.calibration.lines import Line
-from football_ai.calibration.pitch import PitchModel
+from football_ai.calibration.pitch import GOAL_AREA_DEPTH_M, PENALTY_DEPTH_M, PitchModel
 from football_ai.config import CalibrationConfig
 
 
@@ -59,6 +61,8 @@ def estimate_homography(
     if not candidates:
         return _invalid("no_quad", samples, model)
     homographies = np.stack([item[0] for item in candidates])
+    quads = np.stack([item[1] for item in candidates])
+    spans = np.array([item[2] for item in candidates], dtype=np.float64)
     ratios = np.zeros(len(candidates), dtype=np.float64)
     medians = np.full(len(candidates), np.inf, dtype=np.float64)
     inlier_counts = np.zeros(len(candidates), dtype=np.int32)
@@ -94,7 +98,17 @@ def estimate_homography(
         )
     order = np.argsort(-ratios)
     ranked = [int(index) for index in order if keep[index]]
-    best_index = ranked[0]
+    best_index = _choose_quad_label(
+        ranked[0],
+        ranked,
+        homographies,
+        ratios,
+        medians,
+        inlier_counts,
+        quads,
+        spans,
+        settings,
+    )
     if _has_conflicting_scale(
         best_index,
         ranked,
@@ -103,6 +117,7 @@ def estimate_homography(
         medians,
         image_size,
         settings,
+        quads,
     ):
         return HomographyFit(
             valid=False,
@@ -277,7 +292,7 @@ def _candidates(
     settings: CalibrationConfig,
     width: int,
     height: int,
-) -> list[tuple[np.ndarray, np.ndarray]]:
+) -> list[tuple[np.ndarray, np.ndarray, float]]:
     marks = model.transverse_marks_m
     spans = [(left, right) for left, right in combinations(marks, 2) if right - left >= settings.min_transverse_span_m]
     if not spans:
@@ -322,7 +337,7 @@ def _candidates(
                         continue
                     if not np.isfinite(homography).all():
                         continue
-                    found.append((homography, ordered))
+                    found.append((homography, ordered, float(x_right - x_left)))
     return found
 
 
@@ -372,6 +387,8 @@ def _quad(
     polygon = np.array(points, dtype=np.float64)
     if abs(_shoelace(polygon)) < min_area or _self_intersects(polygon):
         return None
+    if _collapsed_quad(polygon):
+        return None
     return {
         "src": polygon,
         "near_left": points[0],
@@ -412,6 +429,21 @@ def _inside(point: tuple[float, float], width: int, height: int) -> bool:
     return -0.5 * width <= x_coord <= 1.5 * width and -0.5 * height <= y_coord <= 1.5 * height
 
 
+# A far edge of about one pixel is the two sidelines meeting, not a pitch line.
+# Mapping that point onto 68 m is a triangle, whatever its shoelace area.
+_MIN_QUAD_SIDE_PX = 2.0
+_MIN_QUAD_SIDE_FRACTION = 0.01
+
+
+def _collapsed_quad(polygon: np.ndarray) -> bool:
+    sides = np.linalg.norm(np.roll(polygon, -1, axis=0) - polygon, axis=1)
+    shortest = float(np.min(sides))
+    longest = float(np.max(sides))
+    if shortest < _MIN_QUAD_SIDE_PX:
+        return True
+    return longest > 0.0 and shortest < _MIN_QUAD_SIDE_FRACTION * longest
+
+
 def _shoelace(polygon: np.ndarray) -> float:
     rolled = np.roll(polygon, -1, axis=0)
     return float(np.sum(polygon[:, 0] * rolled[:, 1] - rolled[:, 0] * polygon[:, 1]) / 2.0)
@@ -447,21 +479,29 @@ def _has_conflicting_scale(
     medians: np.ndarray,
     image_size: tuple[int, int],
     settings: CalibrationConfig,
+    quads: np.ndarray | None = None,
 ) -> bool:
     """True when a close second score implies a different meter scale.
 
     A mirror, a flipped axis, or a shift of about a meter keeps every distance
-    and is not a conflict. Comparing the other homography on the winner's four
-    quad corners does not: those corners often sit where a near-equivalent
-    matrix is unstable, so a 5 cm fit was discarded as ``ambiguous``.
+    and is not a conflict. The same four pixel corners labeled with another
+    X span (16.5 m, 36 m, 47 m) are one quad, not a second pitch. A rival
+    whose corners are a different quadrilateral still conflicts when the
+    distance ratio is about 2.
     """
 
     best_ratio = float(ratios[best_index])
     best_median = float(medians[best_index])
-    for index in ranked[1:]:
+    for index in ranked:
+        if index == best_index:
+            continue
+        # Rows are best-score first. A rival scored below the chosen label by
+        # at least the margin, and so is every row after it.
         if best_ratio - float(ratios[index]) >= settings.ambiguity_margin:
             break
         if not _median_is_competitive(best_median, float(medians[index])):
+            continue
+        if quads is not None and _same_pixel_quad(quads[best_index], quads[index]):
             continue
         if _scale_disagrees(
             homographies[best_index],
@@ -471,6 +511,85 @@ def _has_conflicting_scale(
         ):
             return True
     return False
+
+
+# Goal line to the 18-yard line, and the 6-yard box. A longer span of the
+# same two image lines (penalty-to-halfway is 36 m, halfway to the far
+# goal-area line is 47 m) is the same quad with the wrong label.
+_PREFERRED_SPAN_M = (PENALTY_DEPTH_M, GOAL_AREA_DEPTH_M)
+
+
+def _choose_quad_label(
+    best_index: int,
+    ranked: list[int],
+    homographies: np.ndarray,
+    ratios: np.ndarray,
+    medians: np.ndarray,
+    inliers: np.ndarray,
+    quads: np.ndarray,
+    spans: np.ndarray,
+    settings: CalibrationConfig,
+) -> int:
+    """Pick one label when several spans share the leader's pixel quad.
+
+    The lower image edge stays the near touchline. More inliers win, then
+    the higher score, then the lower median. A tie prefers the 16.5 m penalty
+    depth or the 6-yard depth over a 36 m or 47 m span of the same corners.
+    """
+
+    best_ratio = float(ratios[best_index])
+    group = [best_index]
+    for index in ranked:
+        if index == best_index:
+            continue
+        if best_ratio - float(ratios[index]) >= settings.ambiguity_margin:
+            break
+        if _same_pixel_quad(quads[best_index], quads[index]):
+            group.append(index)
+
+    def key(index: int) -> tuple[int, int, float, float, int]:
+        median = float(medians[index])
+        median_key = -median if np.isfinite(median) else -1.0e9
+        span = float(spans[index])
+        preferred = 1 if any(abs(span - mark) <= 0.3 for mark in _PREFERRED_SPAN_M) else 0
+        touchline = 1 if _lower_edge_is_near_touchline(homographies[index], quads[index]) else 0
+        return (touchline, int(inliers[index]), float(ratios[index]), median_key, preferred)
+
+    return max(group, key=key)
+
+
+def _lower_edge_is_near_touchline(homography: np.ndarray, quad: np.ndarray) -> bool:
+    """True when the two lower image corners lie on ``y = 0`` and differ in ``x``."""
+
+    lower = quad[np.argsort(quad[:, 1])[-2:]]
+    meters = project_points(homography, lower)
+    if not np.isfinite(meters).all():
+        return False
+    separation_x = abs(float(meters[0, 0] - meters[1, 0]))
+    separation_y = abs(float(meters[0, 1] - meters[1, 1]))
+    near_y = abs(float(meters[:, 1].mean()))
+    return separation_y <= 1.0 and separation_x >= 5.0 and near_y <= 1.0
+
+
+def _same_pixel_quad(first: np.ndarray, second: np.ndarray) -> bool:
+    """True when both rows are the same four corners, in any order.
+
+    Swapping which edge is the near line rotates the correspondence. It does
+    not make a second quadrilateral.
+    """
+
+    if first.shape != (4, 2) or second.shape != (4, 2):
+        return False
+    longest = float(np.max(np.linalg.norm(np.roll(first, -1, axis=0) - first, axis=1)))
+    tolerance = max(4.0, 0.02 * longest)
+    remaining = np.array(second, dtype=np.float64, copy=True)
+    for point in first:
+        distances = np.linalg.norm(remaining - point, axis=1)
+        nearest = int(np.argmin(distances))
+        if float(distances[nearest]) > tolerance:
+            return False
+        remaining = np.delete(remaining, nearest, axis=0)
+    return True
 
 
 def _median_is_competitive(best_median: float, other_median: float) -> bool:

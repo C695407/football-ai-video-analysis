@@ -8,7 +8,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from football_ai.calibration.fit import HomographyFit, _has_conflicting_scale, estimate_homography, same_pitch_scale
+from football_ai.calibration.fit import (
+    HomographyFit,
+    _choose_quad_label,
+    _has_conflicting_scale,
+    estimate_homography,
+    same_pitch_scale,
+)
 from football_ai.calibration.homography import (
     EXACT_LENGTH_TOLERANCE_M,
     RASTER_LENGTH_TOLERANCE_M,
@@ -251,6 +257,169 @@ def test_mirror_and_small_shift_are_not_a_different_pitch_scale():
     poor = estimate_homography(lines, scrambled, (640, 360), pitch_model(105.0, 68.0), settings)
     assert poor.valid is False
     assert poor.reason == "below_quality_threshold"
+    assert poor.homography is None
+
+
+_FAR_PENALTY_PX = np.array([[70.0, 340.0], [590.0, 300.0], [500.0, 36.0], [120.0, 48.0]], dtype=np.float64)
+_FAR_PENALTY_M = np.array([[88.5, 0.0], [105.0, 0.0], [105.0, 68.0], [88.5, 68.0]], dtype=np.float64)
+
+
+# Far corners a pixel apart: the broadcast quad whose 36 m label measured
+# scale factor 2.18 against the 16.5 m penalty depth.
+_COLLAPSED_PENALTY_PX = np.array(
+    [[433.4, 1061.3], [1306.5, 1015.5], [280.4, 759.7], [279.7, 759.6]],
+    dtype=np.float64,
+)
+
+
+def _span_homography(corners: np.ndarray, x_left: float, x_right: float) -> np.ndarray:
+    destination = np.array(
+        [[x_left, 0.0], [x_right, 0.0], [x_right, 68.0], [x_left, 68.0]],
+        dtype=np.float64,
+    )
+    return dlt_homography(corners, destination)
+
+
+def test_same_pixel_quad_keeps_the_sixteen_point_five_meter_label():
+    """One penalty quad labeled 16.5 m, 36 m, and 47 m is not two pitches.
+
+    These are the start-60 keeper scores: quality about 0.80 and 0.75, medians
+    of a few centimeters, and the same four corners. The 36 m span is 2.18
+    times the penalty depth, so the scale test still disagrees. The frame
+    keeps the 16.5 m label instead of returning ``ambiguous``.
+    """
+
+    settings = CalibrationConfig()
+    corners = _COLLAPSED_PENALTY_PX
+    homographies = np.stack(
+        [
+            _span_homography(corners, 88.5, 105.0),
+            _span_homography(corners, 16.5, 52.5),
+            _span_homography(corners, 52.5, 99.5),
+        ]
+    )
+    quads = np.stack([corners, corners, corners])
+    ratios = np.array([0.796748, 0.753388, 0.746600])
+    medians = np.array([0.045084, 0.027017, 0.050900])
+    inliers = np.array([588, 556, 550])
+    spans = np.array([16.5, 36.0, 47.0])
+    image_size = (1920, 1080)
+    assert same_pitch_scale(homographies[0], homographies[1], image_size, settings) is False
+    chosen = _choose_quad_label(
+        0, [0, 1, 2], homographies, ratios, medians, inliers, quads, spans, settings
+    )
+    assert chosen == 0
+    assert spans[chosen] == pytest.approx(16.5)
+    assert (
+        _has_conflicting_scale(chosen, [0, 1, 2], homographies, ratios, medians, image_size, settings, quads)
+        is False
+    )
+    shifted = corners + np.array([80.0, -40.0])
+    different = np.stack([corners, shifted])
+    assert (
+        _has_conflicting_scale(
+            0,
+            [0, 1],
+            homographies[:2],
+            ratios[:2],
+            medians[:2],
+            image_size,
+            settings,
+            different,
+        )
+        is True
+    )
+
+
+def _far_penalty_lines_and_white() -> tuple[list, np.ndarray]:
+    inverse = dlt_homography(_FAR_PENALTY_M, _FAR_PENALTY_PX)
+
+    def endpoint(meters: tuple[float, float]) -> np.ndarray:
+        return project_points(inverse, np.array(meters, dtype=np.float64).reshape(1, 2))[0]
+
+    def samples(start: tuple[float, float], end: tuple[float, float], count: int) -> list[np.ndarray]:
+        points = []
+        for scale in np.linspace(0.0, 1.0, count):
+            meters = np.array(start) * (1.0 - scale) + np.array(end) * scale
+            points.append(project_points(inverse, meters.reshape(1, 2))[0])
+        return points
+
+    edges = (
+        ((88.5, 0.0), (105.0, 0.0)),
+        ((105.0, 0.0), (105.0, 68.0)),
+        ((88.5, 68.0), (105.0, 68.0)),
+        ((88.5, 0.0), (88.5, 68.0)),
+    )
+    lines = []
+    white: list[np.ndarray] = []
+    for (start, end), count in zip(edges, (90, 70, 70, 70), strict=True):
+        first = endpoint(start)
+        second = endpoint(end)
+        line = line_from_endpoints(float(first[0]), float(first[1]), float(second[0]), float(second[1]))
+        assert line is not None
+        lines.append(line)
+        white.extend(samples(start, end, count))
+    near = (68.0 - 18.32) / 2.0
+    far = (68.0 + 18.32) / 2.0
+    white.extend(samples((99.5, near), (99.5, far), 24))
+    white.extend(samples((94.0, 18.0), (94.0, 50.0), 55))
+    return lines, np.asarray(white, dtype=np.float64)
+
+
+def test_penalty_area_quad_accepts_the_sixteen_meter_depth():
+    """A fitted penalty quad stays valid when 36 m and 47 m labels also score."""
+
+    lines, white = _far_penalty_lines_and_white()
+    fit = estimate_homography(lines, white, (640, 360), pitch_model(105.0, 68.0), CalibrationConfig())
+    assert fit.valid is True, fit.reason
+    assert fit.reason == "ok"
+    assert fit.homography is not None
+    assert fit.quality >= 0.65
+    ends = project_points(fit.homography, _FAR_PENALTY_PX[:2])
+    length = float(np.linalg.norm(ends[1] - ends[0]))
+    assert length == pytest.approx(16.5, abs=0.05)
+
+
+def test_collapsed_far_edge_is_not_a_quad():
+    """A far edge of about one pixel is a vanishing point, not a 68 m side."""
+
+    corners = (
+        (80.0, 340.0),
+        (560.0, 340.0),
+        (321.0, 80.0),
+        (320.0, 80.0),
+    )
+    lines = []
+    white: list[np.ndarray] = []
+    for start, end in zip(corners, corners[1:] + corners[:1], strict=True):
+        line = line_from_endpoints(start[0], start[1], end[0], end[1])
+        assert line is not None
+        lines.append(line)
+        for scale in np.linspace(0.0, 1.0, 20):
+            white.append(np.array(start) * (1.0 - scale) + np.array(end) * scale)
+    fit = estimate_homography(
+        lines,
+        np.asarray(white, dtype=np.float64),
+        (640, 360),
+        pitch_model(105.0, 68.0),
+        CalibrationConfig(),
+    )
+    assert fit.valid is False
+    assert fit.reason == "no_quad"
+    assert fit.homography is None
+
+
+def test_high_error_samples_stay_below_the_quality_threshold():
+    """The start-120 class, quality near 0.35 and tens of meters of error, stays null."""
+
+    inverse = dlt_homography(_CORNERS_M, _CORNERS_PX)
+    lines, _white = _white_and_lines(inverse)
+    scrambled = np.array([[index * 5.0, float((index * 17) % 300)] for index in range(120)], dtype=np.float64)
+    poor = estimate_homography(lines, scrambled, (640, 360), pitch_model(105.0, 68.0), CalibrationConfig())
+    assert poor.valid is False
+    assert poor.reason == "below_quality_threshold"
+    assert poor.quality < 0.4
+    assert poor.median_error_m > 5.0
     assert poor.homography is None
 
 

@@ -242,7 +242,7 @@ outputs/<run_id>/
 | `jersey_ocr.save_annotated_video` | `false` | 为 true 时写出 `annotated_identities.mp4` |
 | `calibration.pitch_length_m` / `pitch_width_m` | `105` / `68` | 标准球场尺寸（米），不是某一座球场 |
 | `calibration.quality_threshold` | `0.55` | 白点落在标线上的比例。低于此值的镜头不写坐标 |
-| `calibration.ambiguity_margin` | `0.08` | 两个高分对应不同米制尺度时拒绝；镜像、轴翻转或约 1 米平移视为同一尺度 |
+| `calibration.ambiguity_margin` | `0.08` | 两个高分且像素四边形不同、米制尺度也不同时拒绝；同一四边形的 16.5 m 与 36 m/47 m 标注不是两次猜测 |
 | `calibration.line_tolerance_m` | `0.8` | 白点到标线的容差（米） |
 | `calibration.max_median_error_m` | `1.5` | 中位误差超过此值则该帧无效 |
 | `calibration.max_outside_m` | `3` | 投到球场外超过此距离的点改为空 |

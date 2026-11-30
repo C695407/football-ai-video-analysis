@@ -1,14 +1,18 @@
 """Choose a pixel-to-meter homography from pitch lines.
 
 Each pair of line families suggests a quadrilateral. That quadrilateral is
-tried against the standard markings (touchlines plus a pair of constant-x
-lines such as the goal lines, the halfway line, or a penalty line). The
-hypothesis whose white pixels land on those markings wins. A close second
-hypothesis is rejected only when it changes distances between the same image
-points and those points are not the same pixel quad. A mirror, a flipped
-axis, or a shift of about a meter is the same pitch and is kept. Two labels
-for one quad, such as the 16.5 m penalty depth and a 36 m or 47 m span, are
-one geometry; the penalty depth is kept.
+tried against the standard markings: a pair of constant-x lines (goal line,
+18-yard line, halfway line) and a lateral span. The lateral span is the full
+68 m touchline width, or the centered penalty box (40.32 m) or 6-yard box
+(18.32 m) when those are the sides in view. A far touchline that has
+collapsed to about a pixel is not a 68 m side; the penalty rectangle is
+fit from the lines that are still separated. The hypothesis whose white
+pixels land on those markings wins. A close second hypothesis is rejected
+only when it changes distances between the same image points and those
+points are not the same pixel quad. A mirror, a flipped axis, or a shift of
+about a meter is the same pitch and is kept. Two labels for one quad, such
+as the 16.5 m penalty depth and a 36 m or 47 m span, are one geometry; the
+penalty depth is kept.
 """
 
 from __future__ import annotations
@@ -20,7 +24,13 @@ import numpy as np
 
 from football_ai.calibration.homography import dlt_homography, project_batch, project_points, solve_homography
 from football_ai.calibration.lines import Line
-from football_ai.calibration.pitch import GOAL_AREA_DEPTH_M, PENALTY_DEPTH_M, PitchModel
+from football_ai.calibration.pitch import (
+    GOAL_AREA_DEPTH_M,
+    GOAL_AREA_WIDTH_M,
+    PENALTY_DEPTH_M,
+    PENALTY_WIDTH_M,
+    PitchModel,
+)
 from football_ai.config import CalibrationConfig
 
 
@@ -57,95 +67,25 @@ def estimate_homography(
     if families is None:
         return _invalid("no_line_families", samples, model)
     width, height = image_size
-    candidates = _candidates(families, model, settings, width, height)
+    quads = _quads(families, width, height)
+    if not quads:
+        return _invalid("no_quad", samples, model)
+    # The full touchline width is the usual broadcast quad. Keep it when it
+    # already clears the gate, so a second label cannot turn a decided fit
+    # into an ambiguous one. The penalty and 6-yard widths are tried only
+    # when that span is rejected: a box whose far touchline has collapsed
+    # never produces a 68 m side that passes.
+    full_width = ((0.0, float(model.width_m)),)
+    candidates = _label_quads(quads, model, settings, full_width)
     if not candidates:
         return _invalid("no_quad", samples, model)
-    homographies = np.stack([item[0] for item in candidates])
-    quads = np.stack([item[1] for item in candidates])
-    spans = np.array([item[2] for item in candidates], dtype=np.float64)
-    ratios = np.zeros(len(candidates), dtype=np.float64)
-    medians = np.full(len(candidates), np.inf, dtype=np.float64)
-    inlier_counts = np.zeros(len(candidates), dtype=np.int32)
-    chunk = 48
-    for start in range(0, len(candidates), chunk):
-        stop = min(start + chunk, len(candidates))
-        distances = model.distances(project_batch(homographies[start:stop], samples))
-        finite = np.isfinite(distances)
-        inlier = finite & (distances <= settings.line_tolerance_m)
-        counts = finite.sum(axis=1)
-        hits = inlier.sum(axis=1)
-        inlier_counts[start:stop] = hits
-        good_rows = counts > 0
-        local = np.zeros(stop - start, dtype=np.float64)
-        local[good_rows] = hits[good_rows] / counts[good_rows]
-        ratios[start:stop] = local
-        for offset in np.flatnonzero(good_rows):
-            medians[start + int(offset)] = float(np.median(distances[int(offset), finite[int(offset)]]))
-    keep = (
-        (ratios >= settings.quality_threshold)
-        & (medians <= settings.max_median_error_m)
-        & (inlier_counts >= settings.min_inliers)
-    )
-    if not np.any(keep):
-        best = int(np.argmax(ratios))
-        return HomographyFit(
-            valid=False,
-            homography=None,
-            quality=float(ratios[best]),
-            inlier_ratio=float(ratios[best]),
-            median_error_m=float(medians[best]) if np.isfinite(medians[best]) else float("inf"),
-            reason="below_quality_threshold",
-        )
-    order = np.argsort(-ratios)
-    ranked = [int(index) for index in order if keep[index]]
-    best_index = _choose_quad_label(
-        ranked[0],
-        ranked,
-        homographies,
-        ratios,
-        medians,
-        inlier_counts,
-        quads,
-        spans,
-        settings,
-    )
-    if _has_conflicting_scale(
-        best_index,
-        ranked,
-        homographies,
-        ratios,
-        medians,
-        image_size,
-        settings,
-        quads,
-    ):
-        return HomographyFit(
-            valid=False,
-            homography=homographies[best_index],
-            quality=float(ratios[best_index]),
-            inlier_ratio=float(ratios[best_index]),
-            median_error_m=float(medians[best_index]),
-            reason="ambiguous",
-        )
-    search = homographies[best_index]
-    search_ratio = float(ratios[best_index])
-    search_median = float(medians[best_index])
-    homography, quality, median = _refine_if_better(
-        search,
-        samples,
-        model,
-        settings,
-        search_ratio,
-        search_median,
-    )
-    return HomographyFit(
-        valid=True,
-        homography=homography,
-        quality=quality,
-        inlier_ratio=quality,
-        median_error_m=median,
-        reason="ok",
-    )
+    chosen = _select(candidates, samples, model, settings, image_size)
+    if chosen.valid:
+        return chosen
+    boxes = _label_quads(quads, model, settings, _box_intervals(model.width_m))
+    if not boxes:
+        return chosen
+    return _select(candidates + boxes, samples, model, settings, image_size)
 
 
 def score_homography(
@@ -286,43 +226,126 @@ def _same_vanishing(first: _VanishingFamily, second: _VanishingFamily) -> bool:
     return cosine > np.cos(np.deg2rad(25.0))
 
 
-def _candidates(
-    families: tuple[list[Line], list[Line]],
+def _select(
+    candidates: list[tuple[np.ndarray, np.ndarray, float]],
+    samples: np.ndarray,
     model: PitchModel,
     settings: CalibrationConfig,
+    image_size: tuple[int, int],
+) -> HomographyFit:
+    """Score labeled quads and keep one homography, or a reasoned rejection."""
+
+    homographies = np.stack([item[0] for item in candidates])
+    quads = np.stack([item[1] for item in candidates])
+    spans = np.array([item[2] for item in candidates], dtype=np.float64)
+    ratios = np.zeros(len(candidates), dtype=np.float64)
+    medians = np.full(len(candidates), np.inf, dtype=np.float64)
+    inlier_counts = np.zeros(len(candidates), dtype=np.int32)
+    chunk = 48
+    for start in range(0, len(candidates), chunk):
+        stop = min(start + chunk, len(candidates))
+        distances = model.distances(project_batch(homographies[start:stop], samples))
+        finite = np.isfinite(distances)
+        inlier = finite & (distances <= settings.line_tolerance_m)
+        counts = finite.sum(axis=1)
+        hits = inlier.sum(axis=1)
+        inlier_counts[start:stop] = hits
+        good_rows = counts > 0
+        local = np.zeros(stop - start, dtype=np.float64)
+        local[good_rows] = hits[good_rows] / counts[good_rows]
+        ratios[start:stop] = local
+        for offset in np.flatnonzero(good_rows):
+            medians[start + int(offset)] = float(np.median(distances[int(offset), finite[int(offset)]]))
+    keep = (
+        (ratios >= settings.quality_threshold)
+        & (medians <= settings.max_median_error_m)
+        & (inlier_counts >= settings.min_inliers)
+    )
+    if not np.any(keep):
+        best = int(np.argmax(ratios))
+        return HomographyFit(
+            valid=False,
+            homography=None,
+            quality=float(ratios[best]),
+            inlier_ratio=float(ratios[best]),
+            median_error_m=float(medians[best]) if np.isfinite(medians[best]) else float("inf"),
+            reason="below_quality_threshold",
+        )
+    order = np.argsort(-ratios)
+    ranked = [int(index) for index in order if keep[index]]
+    best_index = _choose_quad_label(
+        ranked[0],
+        ranked,
+        homographies,
+        ratios,
+        medians,
+        inlier_counts,
+        quads,
+        spans,
+        settings,
+    )
+    if _has_conflicting_scale(
+        best_index,
+        ranked,
+        homographies,
+        ratios,
+        medians,
+        image_size,
+        settings,
+        quads,
+    ):
+        return HomographyFit(
+            valid=False,
+            homography=homographies[best_index],
+            quality=float(ratios[best_index]),
+            inlier_ratio=float(ratios[best_index]),
+            median_error_m=float(medians[best_index]),
+            reason="ambiguous",
+        )
+    search = homographies[best_index]
+    search_ratio = float(ratios[best_index])
+    search_median = float(medians[best_index])
+    homography, quality, median = _refine_if_better(
+        search,
+        samples,
+        model,
+        settings,
+        search_ratio,
+        search_median,
+    )
+    return HomographyFit(
+        valid=True,
+        homography=homography,
+        quality=quality,
+        inlier_ratio=quality,
+        median_error_m=median,
+        reason="ok",
+    )
+
+
+def _quads(
+    families: tuple[list[Line], list[Line]],
     width: int,
     height: int,
-) -> list[tuple[np.ndarray, np.ndarray, float]]:
-    marks = model.transverse_marks_m
-    spans = [(left, right) for left, right in combinations(marks, 2) if right - left >= settings.min_transverse_span_m]
-    if not spans:
-        return []
-    found: list[tuple[np.ndarray, np.ndarray]] = []
+) -> list[np.ndarray]:
+    """Pixel quads whose far edge has not collapsed to a vanishing point."""
+
+    found: list[np.ndarray] = []
     min_area = 0.04 * float(width * height)
     for family_y, family_x in (families, (families[1], families[0])):
         lines_y = _longest(family_y, 6)
         lines_x = _longest(family_x, 6)
         for line_y0, line_y1 in combinations(lines_y, 2):
             for line_x0, line_x1 in combinations(lines_x, 2):
-                # Camera-relative axes: the lower image line is y = 0 (near
-                # touchline) and the left image line is the smaller x. A pure
-                # flip is the same pitch isometry, so it is not a second guess.
+                # The lower image line is the near side and the left image
+                # line is the smaller x. A pure flip is the same pitch.
                 near, far = _vertical_order(line_y0, line_y1)
                 left, right = _horizontal_order(line_x0, line_x1)
                 corners = _quad(near, far, left, right, width, height, min_area)
                 if corners is None:
                     continue
-                for x_left, x_right in spans:
-                    dst = np.array(
-                        [
-                            [x_left, 0.0],
-                            [x_right, 0.0],
-                            [x_right, model.width_m],
-                            [x_left, model.width_m],
-                        ],
-                        dtype=np.float64,
-                    )
-                    ordered = np.array(
+                found.append(
+                    np.array(
                         [
                             corners["near_left"],
                             corners["near_right"],
@@ -331,14 +354,60 @@ def _candidates(
                         ],
                         dtype=np.float64,
                     )
-                    try:
-                        homography = dlt_homography(ordered, dst)
-                    except (np.linalg.LinAlgError, ValueError):
-                        continue
-                    if not np.isfinite(homography).all():
-                        continue
-                    found.append((homography, ordered, float(x_right - x_left)))
+                )
     return found
+
+
+def _label_quads(
+    quads: list[np.ndarray],
+    model: PitchModel,
+    settings: CalibrationConfig,
+    intervals: tuple[tuple[float, float], ...],
+) -> list[tuple[np.ndarray, np.ndarray, float]]:
+    """Map each quad onto constant-x marks and one lateral (pitch-y) span."""
+
+    marks = model.transverse_marks_m
+    spans = [(left, right) for left, right in combinations(marks, 2) if right - left >= settings.min_transverse_span_m]
+    if not spans or not intervals:
+        return []
+    found: list[tuple[np.ndarray, np.ndarray, float]] = []
+    for ordered in quads:
+        for x_left, x_right in spans:
+            for y_near, y_far in intervals:
+                dst = np.array(
+                    [
+                        [x_left, y_near],
+                        [x_right, y_near],
+                        [x_right, y_far],
+                        [x_left, y_far],
+                    ],
+                    dtype=np.float64,
+                )
+                try:
+                    homography = dlt_homography(ordered, dst)
+                except (np.linalg.LinAlgError, ValueError):
+                    continue
+                if not np.isfinite(homography).all():
+                    continue
+                found.append((homography, ordered, float(x_right - x_left)))
+    return found
+
+
+def _box_intervals(width_m: float) -> tuple[tuple[float, float], ...]:
+    """Centered penalty-area and 6-yard widths. The full touchline span is separate.
+
+    A penalty camera sees the box sides (40.32 m) or the 6-yard sides (18.32 m)
+    instead of both touchlines. The near image line is the smaller pitch ``y``.
+    """
+
+    width = float(width_m)
+    intervals: list[tuple[float, float]] = []
+    for box_width in (PENALTY_WIDTH_M, GOAL_AREA_WIDTH_M):
+        if width <= box_width + 1e-6:
+            continue
+        inset = (width - box_width) / 2.0
+        intervals.append((inset, inset + box_width))
+    return tuple(intervals)
 
 
 def _midpoint(line: Line) -> tuple[float, float]:
@@ -532,9 +601,11 @@ def _choose_quad_label(
 ) -> int:
     """Pick one label when several spans share the leader's pixel quad.
 
-    The lower image edge stays the near touchline. More inliers win, then
-    the higher score, then the lower median. A tie prefers the 16.5 m penalty
-    depth or the 6-yard depth over a 36 m or 47 m span of the same corners.
+    More inliers win, then the higher score, then the lower median. A tie
+    prefers the 16.5 m penalty depth or the 6-yard depth over a 36 m or 47 m
+    span of the same corners, and only then a lower edge on the near
+    touchline. A 40.32 m box that explains more paint than a 68 m label of
+    the same corners is kept.
     """
 
     best_ratio = float(ratios[best_index])
@@ -547,13 +618,13 @@ def _choose_quad_label(
         if _same_pixel_quad(quads[best_index], quads[index]):
             group.append(index)
 
-    def key(index: int) -> tuple[int, int, float, float, int]:
+    def key(index: int) -> tuple[int, float, float, int, int]:
         median = float(medians[index])
         median_key = -median if np.isfinite(median) else -1.0e9
         span = float(spans[index])
         preferred = 1 if any(abs(span - mark) <= 0.3 for mark in _PREFERRED_SPAN_M) else 0
         touchline = 1 if _lower_edge_is_near_touchline(homographies[index], quads[index]) else 0
-        return (touchline, int(inliers[index]), float(ratios[index]), median_key, preferred)
+        return (int(inliers[index]), float(ratios[index]), median_key, preferred, touchline)
 
     return max(group, key=key)
 

@@ -13,17 +13,19 @@
 - 球员热力图
 - 比赛数据分析报告
 
-## 当前状态（阶段 4：球衣号码识别、轨迹级多帧投票与球员身份关联）
+## 当前状态（阶段 5：球场米制标定、跑动距离/速度/冲刺与热力图）
 
-阶段 1 的输入探测和运行目录、阶段 2 的 **detect**、阶段 3 的 **track** 仍然是入口。阶段 4 实现 **jersey_ocr**：从球员躯干裁剪读号码，按轨迹和跨镜头身份做多帧投票，再写成稳定的 `player_key`。
+阶段 1 的输入探测和运行目录、阶段 2 的 **detect**、阶段 3 的 **track**、阶段 4 的 **jersey_ocr** 仍然是入口。阶段 5 实现 **calibrate** 和 **metrics**。
+
+`calibrate` 用白线几何和单应矩阵，把每个镜头里的脚点（检测框底边中点）投到可配置的标准球场上，默认 105 m × 68 m。镜头一切换就重新拟合；拟合失败、特写或质量不够时，`pitch_x_m` 和 `pitch_y_m` 一起保持为空，不猜测位置，也不沿用上一个机位的矩阵。
+
+`metrics` 只在这些米制坐标上计算跑动距离（米）、最高速度（米/秒）和冲刺，并画出落在球场平面上的热力图。切镜头、标定空档和缺测不会被当成位移。速度和冲刺先做 Savitzky–Golay 平滑。没有标定轨迹的球员，距离、速度和冲刺保持为空，而不是写成 0。
 
 尚未实现，启用后仍记为 `not_implemented`：
 
-- 球场标定（米制）
-- 跑动距离、速度与冲刺
-- 热力图与比赛报告
+- 比赛报告（`report`）
 
-检测框是图像像素。距离和速度的最终单位仍是米和米/秒；标定完成之前，这些字段保持为空，不会把像素当成距离。
+检测框仍是图像像素。距离和速度在对应镜头成功标定之前保持为空，不会把像素当成距离。
 
 已经可以做的事：
 
@@ -32,6 +34,8 @@
 - `detect`：按批读取帧，用可替换的检测器输出球员 / 门将 / 裁判 / 足球框；默认后端是 Ultralytics
 - `track`：镜头内恒速追踪、切镜头检测、跨镜头球衣颜色关联，写出 `tracks.jsonl`
 - `jersey_ocr`：躯干裁剪、可替换的号码识别、多帧投票，写出 `identities.json`，并给 `tracks.jsonl` 里的球员补上 `jersey_number` 与 `player_key`
+- `calibrate`：按镜头估计像素到球场米的单应矩阵，把脚点写成 `pitch_x_m` / `pitch_y_m`，并写出 `calibration.json`
+- `metrics`：按 `player_key`（没有则按 `entity_id`）汇总距离、最高速度和冲刺，写出 `metrics_summary.json`、`players_summary.csv` 和球场平面热力图
 - `extract_clip`：用 ffmpeg 剪切时间窗，不修改源视频
 
 ## 环境
@@ -97,7 +101,7 @@ football-ai run --video <video_path> --save-annotated --device auto
 football-ai run --video <video_path> --device cpu --frame-stride 5 --max-frames 50
 ```
 
-`--model` 覆盖 `detection.model`。若 `detection.weights_dir`（默认 `weights/`）里已有同名文件，就用本地文件；否则把名字交给 Ultralytics 解析（官方 `yolo11s.pt` 可能在第一次运行时下载到本机缓存，不会写进 Git）。`--frame-stride` 是窗口内每隔多少帧检测一次，`--max-frames` 是最多处理多少帧。`--save-annotated` 在运行目录里额外写出 `annotated_detections.mp4`、`annotated_tracks.mp4` 和 `annotated_identities.mp4`。`--device` 为 `auto`、`cpu` 或 `cuda`。
+`--model` 覆盖 `detection.model`。若 `detection.weights_dir`（默认 `weights/`）里已有同名文件，就用本地文件；否则把名字交给 Ultralytics 解析（官方 `yolo11s.pt` 可能在第一次运行时下载到本机缓存，不会写进 Git）。`--frame-stride` 是窗口内每隔多少帧检测一次，`--max-frames` 是最多处理多少帧。`--save-annotated` 在运行目录里额外写出 `annotated_detections.mp4`、`annotated_tracks.mp4`、`annotated_identities.mp4`、`annotated_calibration.mp4` 和 `annotated_pitch.mp4`。`--device` 为 `auto`、`cpu` 或 `cuda`。
 
 也可以不安装脚本，直接用模块入口：
 
@@ -111,7 +115,7 @@ python -m football_ai run --video <video_path>
 - `--output` 是这一次运行的目录。省略时使用 `outputs/<run_id>/`。
 - 省略 `--config` 时，如果当前目录有 `configs/default.yaml` 就加载它，否则使用与该文件相同的内置默认值。
 
-`detect`、`track` 和 `jersey_ocr` 完成后状态是 `succeeded`。标定、指标和报告仍是 `not_implemented`。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 或 `ocr` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。
+`detect`、`track`、`jersey_ocr`、`calibrate` 和 `metrics` 完成后状态是 `succeeded`。某个镜头没有标出球场时，标定阶段仍然是 `succeeded`，只是该镜头的坐标为空。报告仍是 `not_implemented`。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 或 `ocr` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。没有成功标定的镜头上，距离和速度保持为空。
 
 ## 运行目录
 
@@ -120,13 +124,21 @@ outputs/<run_id>/
 ├── run_manifest.json      # 配置、时间窗、各阶段状态与耗时
 ├── video_meta.json        # ffprobe 得到的视频元数据
 ├── detections.jsonl       # 每个处理过的帧一行检测结果
-├── tracks.jsonl           # 每个处理过的帧一行轨迹（含 shot_id、entity_id，球员另有号码与 player_key）
+├── tracks.jsonl           # 每个处理过的帧一行轨迹（含 shot_id、entity_id；球员另有号码、player_key，以及标定成功时的 pitch_x_m / pitch_y_m）
 ├── identities.json        # 规范球员身份列表（jersey_ocr 写出）
-├── metrics_summary.json   # 米 / 米每秒的指标摘要（指标阶段仍只初始化）
-├── players_summary.csv    # 球员汇总表头（指标阶段没有数据行）
+├── calibration.json       # 每个镜头的单应矩阵、球场尺寸、质量分和有效帧
+├── metrics_summary.json   # 米 / 米每秒的距离、速度和冲刺
+├── players_summary.csv    # 球员汇总。未标定的人距离和速度留空
+├── heatmaps/
+│   ├── index.json         # 热力图清单。平面是球场米，不是图像像素
+│   ├── grids.json         # 紧凑的占用网格。第 0 行是 y = 0（近端边线）
+│   ├── overview.png       # 全场热力图
+│   └── player_*.png       # 每个规范球员一张
 ├── annotated_detections.mp4   # 仅当保存标注视频时出现
 ├── annotated_tracks.mp4       # 仅当保存标注视频时出现
-└── annotated_identities.mp4   # 仅当保存标注视频时出现
+├── annotated_identities.mp4   # 仅当保存标注视频时出现
+├── annotated_calibration.mp4  # 仅当保存标注视频且读到了帧时出现
+└── annotated_pitch.mp4        # 仅当保存标注视频时出现，俯视米制平面
 ```
 
 `detections.jsonl` 的每一行是一帧，框坐标是像素：
@@ -171,7 +183,9 @@ outputs/<run_id>/
 
 球员轨迹在原有字段之外增加 `jersey_number`（整数或 `null`）和 `player_key`。球和裁判的轨迹保持阶段 3 的字段，便于旧的读取代码继续工作。
 
-`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。jersey_ocr 阶段的 `metrics` 包含 `backend_used`、`tracks_evaluated`、`crops_evaluated`、`tracks_with_jersey`、`unique_players`、`merged_entities_count` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成。
+`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。jersey_ocr 阶段的 `metrics` 包含 `backend_used`、`tracks_evaluated`、`crops_evaluated`、`tracks_with_jersey`、`unique_players`、`merged_entities_count` 和 `elapsed_sec`。calibrate 阶段的 `metrics` 包含 `frames_evaluated`、`shots_evaluated`、`shots_with_valid_homography`、`points_projected`、`points_left_null` 和 `elapsed_sec`。metrics 阶段的 `metrics` 包含 `players_scored`、`total_calibrated_distance_samples`、`heatmaps_written` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成；标定成功与否要看 `shots_with_valid_homography`，不要把像素位移当成跑动。
+
+坐标轴是相对摄像机的：图像里更低的一条边线是 `y = 0`（近端边线），图像左侧的横线是较小的 `x`。这不是进攻方向。纯翻转不改变距离和速度。热力图用同一套轴，近端边线在网格的第 0 行，PNG 里远端边线在画面上方。
 
 `outputs/` 已在 `.gitignore` 中。不要提交视频、权重或数据集。
 
@@ -226,7 +240,24 @@ outputs/<run_id>/
 | `jersey_ocr.min_votes` / `min_vote_ratio` | `2` / `0.5` | 至少这么多票，且加权占比达到此值，才写入号码 |
 | `jersey_ocr.merge_same_team_jersey` | `true` | 同队同号合并；同一帧同时出现的两名球员除外 |
 | `jersey_ocr.save_annotated_video` | `false` | 为 true 时写出 `annotated_identities.mp4` |
-| `stages.*` | `true` | `detect`、`track` 与 `jersey_ocr` 会运行；标定、指标、报告仍是 `not_implemented` |
+| `calibration.pitch_length_m` / `pitch_width_m` | `105` / `68` | 标准球场尺寸（米），不是某一座球场 |
+| `calibration.quality_threshold` | `0.55` | 白点落在标线上的比例。低于此值的镜头不写坐标 |
+| `calibration.ambiguity_margin` | `0.08` | 两个高分且像素四边形不同、米制尺度也不同时拒绝；同一四边形的 16.5 m 与 36 m/47 m 标注不是两次猜测 |
+| `calibration.line_tolerance_m` | `0.8` | 白点到标线的容差（米） |
+| `calibration.max_median_error_m` | `1.5` | 中位误差超过此值则该帧无效 |
+| `calibration.max_outside_m` | `3` | 投到球场外超过此距离的点改为空 |
+| `calibration.min_white_pixels` / `min_inliers` | `80` / `40` | 白点太少（特写、回放）就不标定 |
+| `calibration.max_frames_per_shot` | `8` | 每个镜头最多用多少帧做霍夫变换；矩阵仍用于该镜头里通过质量检查的每一帧 |
+| `calibration.max_image_side` | `640` | 找线前把长边缩到这么多像素 |
+| `calibration.project_ball` | `true` | 为 true 时也投影足球；跑动指标不计球 |
+| `calibration.save_annotated_video` | `false` | 为 true 时写出 `annotated_calibration.mp4` |
+| `metrics.smooth_window` / `smooth_polyorder` | `7` / `2` | Savitzky–Golay 窗长（奇数）和多项式阶。短轨迹会自动缩短 |
+| `metrics.max_gap_sec` | `0.5` | 超过此时长的缺测会把路径断开 |
+| `metrics.sprint_speed_mps` / `sprint_min_duration_sec` | `7.0` / `1.0` | 速度达到此值并持续这么久才记一次冲刺 |
+| `metrics.heatmap_bins_x` / `heatmap_bins_y` | `105` / `68` | 球场平面上的格子数，不是图像像素 |
+| `metrics.heatmap_sigma_bins` / `heatmap_scale` | `1.25` / `4` | 只影响 PNG 的显示平滑和放大。网格计数仍是原始落点 |
+| `metrics.save_annotated_video` | `false` | 为 true 时写出俯视的 `annotated_pitch.mp4` |
+| `stages.*` | `true` | `detect`、`track`、`jersey_ocr`、`calibrate` 与 `metrics` 会运行；报告仍是 `not_implemented` |
 
 ## 库接口
 
@@ -271,6 +302,8 @@ outputs/<run_id>/
 │   ├── detection/
 │   ├── tracking/
 │   ├── jersey/
+│   ├── calibration/
+│   ├── metrics/
 │   ├── pipeline.py
 │   ├── schemas.py
 │   └── video/
@@ -279,4 +312,4 @@ outputs/<run_id>/
 
 ## 许可证与范围
 
-实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。基础安装不依赖 PyTorch 或 OCR 运行库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR。
+实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。球场标定是本仓库的白线几何和单应矩阵，热力图画在米制平面上，不复制其他分析仓库的热力图代码。基础安装不依赖 PyTorch 或 OCR 运行库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR。单元测试里的标定和指标使用 NumPy，不需要 GPU，也不下载权重。

@@ -72,6 +72,15 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.jersey_ocr.min_vote_ratio == 0.5
     assert config.jersey_ocr.merge_same_team_jersey is True
     assert config.jersey_ocr.save_annotated_video is False
+    assert config.calibration.pitch_length_m == 105.0
+    assert config.calibration.pitch_width_m == 68.0
+    assert config.calibration.quality_threshold == 0.55
+    assert config.calibration.save_annotated_video is False
+    assert config.metrics.smooth_window == 7
+    assert config.metrics.smooth_polyorder == 2
+    assert config.metrics.sprint_speed_mps == 7.0
+    assert config.metrics.sprint_min_duration_sec == 1.0
+    assert config.metrics.save_annotated_video is False
     assert config.stages.detect is True
     assert config.stages.track is True
     assert config.stages.jersey_ocr is True
@@ -209,6 +218,8 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
     assert updated.detection.save_annotated_video is True
     assert updated.tracking.save_annotated_video is True
     assert updated.jersey_ocr.save_annotated_video is True
+    assert updated.calibration.save_annotated_video is True
+    assert updated.metrics.save_annotated_video is True
     assert updated.detection.imgsz == 960
     assert updated.detection.batch_size == 8
     assert updated.runtime.device == "cpu"
@@ -219,6 +230,8 @@ def test_detection_overrides_and_invalid_values(tmp_path: Path):
     assert kept.detection.save_annotated_video is True
     assert kept.tracking.save_annotated_video is True
     assert kept.jersey_ocr.save_annotated_video is True
+    assert kept.calibration.save_annotated_video is True
+    assert kept.metrics.save_annotated_video is True
     assert kept.detection.model == "yolo11n.pt"
     assert kept.runtime.device == "cpu"
 

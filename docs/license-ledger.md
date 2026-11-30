@@ -12,8 +12,8 @@
 | [COSMIC-DAWN-PH/football-analysis](https://github.com/COSMIC-DAWN-PH/football-analysis) 及上游 [mradovic38/football-analysis](https://github.com/mradovic38/football-analysis) | MIT（代码） | **已选定的主分析底座**；阶段 0 只作设计参考，**不拷贝**其源码 | 已有热力图与战术摘要，较适合个人项目先起步。以后引入代码时须保留版权与许可声明 |
 | Ultralytics YOLO（`ultralytics`） | AGPL-3.0 | 阶段 2 检测后端，仅作为可选依赖 `[project.optional-dependencies] ml`。基础安装和单元测试不导入它 | 未拷贝其源码，只在运行时调用库 API。若公开分发本项目或提供网络服务，AGPL 可能要求开放相应源码。个人非商业使用符合当前台账前提；商用或公开发布前必须重新评估，必要时更换检测器 |
 | PyTorch（`torch`） | BSD-3-Clause | 可选依赖 `ml`，供 Ultralytics 推理以及 CUDA / CPU 选择。基础安装不依赖 | 不把 CUDA 运行库或轮子打进仓库。RTX 5060 需要用户自行安装与驱动匹配的 CUDA 版 torch；没有 CUDA 时检测自动改走 CPU |
-| OpenCV（`opencv-python-headless`） | Apache-2.0（OpenCV 主体）/ MIT 或 BSD（wheel 内部分第三方组件） | 可选依赖 `ml`。用 `cv2.VideoCapture` 读帧，并在需要时写出检测或追踪标注预览。无 GUI | 不引入带 GUI 的 `opencv-python`。未拷贝 OpenCV 源码。Windows 上的非 ASCII 路径由本仓库自己的打开逻辑处理，不借用其他项目的读取代码。追踪在没有 OpenCV 时仍可根据 `detections.jsonl` 做镜头内关联 |
-| NumPy | BSD-3-Clause | 基础依赖。镜头内运动状态、HSV 直方图、两队颜色聚类、躯干裁剪的清晰度 | 不引入 SciPy、lap、filterpy，也不下载 Re-ID 权重。颜色特征是本仓库自己的实现 |
+| OpenCV（`opencv-python-headless`） | Apache-2.0（OpenCV 主体）/ MIT 或 BSD（wheel 内部分第三方组件） | 可选依赖 `ml`。用 `cv2.VideoCapture` 读帧，在安装了 OpenCV 时用 `findHomography` / `HoughLinesP` 拟合球场，并在需要时写出检测、追踪、标定或俯视预览。无 GUI | 不引入带 GUI 的 `opencv-python`。未拷贝 OpenCV 源码。没有 OpenCV 时，单应矩阵走 NumPy 的直接线性变换，直线检测走 NumPy 累加器。Windows 上的非 ASCII 路径由本仓库自己的打开逻辑处理。追踪和标定在没有 OpenCV 时仍可根据已有的 JSONL 或合成帧完成 |
+| NumPy | BSD-3-Clause | 基础依赖。镜头内运动状态、HSV 直方图、两队颜色聚类、躯干裁剪的清晰度、归一化直接线性变换、Savitzky–Golay 平滑和热力图网格 | 不引入 SciPy、lap、filterpy，也不下载 Re-ID 或关键点权重。平滑和热力图是本仓库自己的 NumPy 实现 |
 | [RapidOCR](https://github.com/RapidAI/RapidOCR)（`rapidocr-onnxruntime`） | Apache-2.0 | 阶段 4 球衣号码的可选后端，额外依赖 `[project.optional-dependencies] ocr`。基础安装和单元测试不导入它 | 未拷贝其源码，只在 `RapidOCRBackend` 第一次读号码时调用库 API。ONNX 模型由该库在首次使用时下载到本机缓存，不入库，测试也不下载。个人与商用都要遵守 Apache-2.0 的署名要求 |
 | [PARSeq](https://github.com/baudm/parseq) | Apache-2.0 | **未引入**。`JerseyOCRBackend` 是以后接入 PARSeq 或其他识别器的位置 | 不拷贝其源码，不提交权重。接入时再单独核实权重与训练数据许可 |
 | [mkoshkina/jersey-number-pipeline](https://github.com/mkoshkina/jersey-number-pipeline) | CC BY-NC 3.0 | **不拷贝、不作为依赖**。仅保留为个人非商用时可以另写适配器的参考 | **不可用于商业用途**。阶段 4 的号码识别是本仓库自己的裁剪、RapidOCR 解析和多帧投票，没有使用该仓库的代码或权重。有来源称相关号码识别准确率为 93.04%，该数字**未经本项目核实**，不得当作已验收指标 |
@@ -30,6 +30,8 @@
 阶段 3 的镜头内关联采用 ByteTrack 论文里的两阶段思路（先高置信度，再低置信度），代码是本仓库原创实现，没有把 ByteTrack、BoT-SORT 或上表无许可证仓库的源码复制进来。跨镜头关联默认使用上衣颜色直方图，深度 Re-ID 只留了可替换接口，不附带模型权重。
 
 阶段 4 的球衣号码同样是本仓库自己的实现：躯干裁剪、多帧置信度投票、以及同队同号合并时的同帧冲突检查。RapidOCR 只通过可选依赖的 Python API 调用。PARSeq 与 `jersey-number-pipeline` 都没有被复制进仓库；后者若以后以适配器形式接入，仍受 CC BY-NC 3.0 约束，不能用于商业用途。
+
+阶段 5 的球场标定和跑动指标也是本仓库自己的实现：白线掩膜、直线族、标准球场尺寸上的单应矩阵、Savitzky–Golay 平滑，以及米制平面上的热力图。可以参考 football-analysis 一类项目的思路（先标定再算距离，热力图画在球场上），但没有复制它们的源码、脚本或资源。没有引入新的必选依赖，也没有引入 SciPy 或学习型关键点模型。
 
 ## 二、模型权重
 

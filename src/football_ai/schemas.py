@@ -1,7 +1,7 @@
 """File contracts shared by every match-analysis run.
 
 Detection boxes are image pixels. Pitch positions, distance, and speed are
-meters and meters per second, and stay null until a later phase fills them in.
+meters and meters per second. They stay null until a shot is calibrated.
 Nothing in this module invents a jersey number or a calibrated coordinate.
 """
 
@@ -46,6 +46,9 @@ PLAYER_SUMMARY_COLUMNS: tuple[str, ...] = (
     "distance_m",
     "max_speed_mps",
     "sprint_count",
+    "player_key",
+    "entity_id",
+    "sprint_distance_m",
 )
 
 _DEFAULT_METRICS_NOTES: tuple[str, ...] = (
@@ -437,7 +440,12 @@ def _finite_meters(value: float | None, field: str) -> float | None:
 
 @dataclass(frozen=True)
 class PlayerSummary:
-    """Per-track summary. Distance and speed stay null until metrics exist."""
+    """One player or goalkeeper. Distance and speed stay null without calibration.
+
+    ``track_id`` is the smallest within-shot id in the group. ``player_key``
+    is set when jersey OCR produced one; otherwise the row is a single
+    ``entity_id``. ``sprint_distance_m`` is null when distance itself is null.
+    """
 
     track_id: int
     team: str | None = None
@@ -445,14 +453,25 @@ class PlayerSummary:
     distance_m: float | None = None
     max_speed_mps: float | None = None
     sprint_count: int | None = None
+    player_key: str | None = None
+    entity_id: int | None = None
+    sprint_distance_m: float | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.track_id, bool) or not isinstance(self.track_id, int) or self.track_id < 0:
             raise ValueError(f"track_id must be an integer >= 0, got {self.track_id!r}.")
+        entity_id = self.entity_id
+        if entity_id is not None and (
+            isinstance(entity_id, bool) or not isinstance(entity_id, int) or entity_id < 0
+        ):
+            raise ValueError(f"entity_id must be an integer >= 0 or null, got {entity_id!r}.")
+        object.__setattr__(self, "entity_id", entity_id)
         object.__setattr__(self, "team", _reject_blank(self.team, "team"))
         object.__setattr__(self, "jersey_number", _reject_blank(self.jersey_number, "jersey_number"))
+        object.__setattr__(self, "player_key", _reject_blank(self.player_key, "player_key"))
         object.__setattr__(self, "distance_m", _non_negative(self.distance_m, "distance_m"))
         object.__setattr__(self, "max_speed_mps", _non_negative(self.max_speed_mps, "max_speed_mps"))
+        object.__setattr__(self, "sprint_distance_m", _non_negative(self.sprint_distance_m, "sprint_distance_m"))
         sprint_count = self.sprint_count
         if sprint_count is not None:
             if isinstance(sprint_count, bool) or not isinstance(sprint_count, int) or sprint_count < 0:
@@ -467,6 +486,9 @@ class PlayerSummary:
             "distance_m": self.distance_m,
             "max_speed_mps": self.max_speed_mps,
             "sprint_count": self.sprint_count,
+            "player_key": self.player_key,
+            "entity_id": self.entity_id,
+            "sprint_distance_m": self.sprint_distance_m,
         }
 
     def to_csv_row(self) -> dict[str, str]:

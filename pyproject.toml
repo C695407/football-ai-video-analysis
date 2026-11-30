@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 # The base install stays free of PyTorch, Ultralytics, OpenCV, and OCR runtimes
 # so unit tests run without a GPU or a model download. NumPy is used by
-# tracking, color features, and torso-crop ranking.
+# tracking, color features, torso-crop ranking, homography, smoothing, and heatmaps.
 # Video probing still uses ffprobe/ffmpeg on PATH.
 # Detection imports torch, ultralytics, and cv2 only when the ml extra is installed.
 # Jersey OCR imports rapidocr_onnxruntime only when the ocr extra is installed.

@@ -153,36 +153,109 @@ def _invalid(reason: str, samples: np.ndarray, model: PitchModel) -> HomographyF
     )
 
 
+# Two image lines meet when |sin| of their angle is at least this. About 3°.
+# Nearly parallel lines are still one vanishing-point family; they are just
+# not used as a quad corner.
+_MIN_CORNER_SINE = 0.05
+# A Hough line joins a vanishing point when it passes within this angle of it.
+# Parallel pitch lines in a broadcast view often differ by much more than this
+# in image angle; the shared vanishing point is what groups them.
+_VANISHING_TOLERANCE_DEG = 8.0
+
+
+@dataclass(frozen=True)
+class _VanishingFamily:
+    vx: float
+    vy: float
+    members: tuple[Line, ...]
+
+
 def _cluster_families(lines: list[Line]) -> tuple[list[Line], list[Line]] | None:
-    longest = max(lines, key=lambda line: line.length)
-    primary = longest.theta
+    """Split lines into the two pitch directions by their vanishing points.
 
-    def separation(theta: float) -> float:
-        delta = abs(theta - primary) % np.pi
-        return min(delta, np.pi - delta)
+    A 12° bucket around one seed angle drops the other end of a perspective
+    view: the goal line and the 18-yard line can differ by more than that
+    while still meeting at one vanishing point. Lines that pass near the same
+    point are one family even when their image angles diverge.
+    """
 
-    others = [line for line in lines if separation(line.theta) >= np.deg2rad(18.0)]
-    if not others:
+    proposals = _vanishing_proposals(lines)
+    proposals.sort(
+        key=lambda item: (len(item.members), sum(line.length for line in item.members)),
+        reverse=True,
+    )
+    for first in proposals:
+        if len(first.members) < 2:
+            continue
+        used = {id(line) for line in first.members}
+        best_rest: list[Line] | None = None
+        for second in proposals:
+            if _same_vanishing(first, second):
+                continue
+            rest = [line for line in second.members if id(line) not in used]
+            if len(rest) < 2:
+                continue
+            if best_rest is None or len(rest) > len(best_rest):
+                best_rest = rest
+        if best_rest is not None:
+            return list(first.members), best_rest
+    return None
+
+
+def _vanishing_proposals(lines: list[Line]) -> list[_VanishingFamily]:
+    seeds = sorted(lines, key=lambda line: line.length, reverse=True)[:14]
+    found: list[_VanishingFamily] = []
+    for left, right in combinations(seeds, 2):
+        point = _vanishing_point(left, right)
+        if point is None:
+            continue
+        members = tuple(line for line in lines if _passes_near(point, line))
+        if len(members) >= 2:
+            found.append(_VanishingFamily(point[0], point[1], members))
+    return found
+
+
+def _vanishing_point(first: Line, second: Line) -> tuple[float, float] | None:
+    point = _intersect(first, second, min_abs_sine=1e-4)
+    if point is not None and np.isfinite(point[0]) and np.isfinite(point[1]):
+        return point
+    direction = np.array([-np.sin(first.theta), np.cos(first.theta)], dtype=np.float64)
+    norm = float(np.linalg.norm(direction))
+    if norm < 1e-9:
         return None
-    secondary = max(others, key=lambda line: line.length).theta
+    direction /= norm
+    return float(direction[0] * 1.0e6), float(direction[1] * 1.0e6)
 
-    def separation_from(theta: float, origin: float) -> float:
-        delta = abs(theta - origin) % np.pi
-        return min(delta, np.pi - delta)
 
-    family_a: list[Line] = []
-    family_b: list[Line] = []
-    limit = np.deg2rad(12.0)
-    for line in lines:
-        to_primary = separation_from(line.theta, primary)
-        to_secondary = separation_from(line.theta, secondary)
-        if to_primary <= limit and to_primary <= to_secondary:
-            family_a.append(line)
-        elif to_secondary <= limit and to_secondary < to_primary:
-            family_b.append(line)
-    if len(family_a) < 2 or len(family_b) < 2:
-        return None
-    return family_a, family_b
+def _passes_near(point: tuple[float, float], line: Line) -> bool:
+    """True when the infinite line aims at ``point`` within the angle tolerance.
+
+    Distance is measured from the segment midpoint, not from the origin. A
+    corner where one touchline meets the goal line is then supported by those
+    two lines only, and the other parallel markings stay with their own
+    vanishing point.
+    """
+
+    direction = np.array([-np.sin(line.theta), np.cos(line.theta)], dtype=np.float64)
+    normal = np.array([np.cos(line.theta), np.sin(line.theta)], dtype=np.float64)
+    midpoint = np.array([(line.x1 + line.x2) * 0.5, (line.y1 + line.y2) * 0.5], dtype=np.float64)
+    offset = np.array(point, dtype=np.float64) - midpoint
+    perpendicular = abs(float(np.dot(offset, normal)))
+    along = abs(float(np.dot(offset, direction)))
+    if along < 1.0:
+        return perpendicular <= 2.0
+    return perpendicular <= along * np.tan(np.deg2rad(_VANISHING_TOLERANCE_DEG))
+
+
+def _same_vanishing(first: _VanishingFamily, second: _VanishingFamily) -> bool:
+    first_vector = np.array([first.vx, first.vy], dtype=np.float64)
+    second_vector = np.array([second.vx, second.vy], dtype=np.float64)
+    first_norm = float(np.linalg.norm(first_vector))
+    second_norm = float(np.linalg.norm(second_vector))
+    if first_norm < 1.0 or second_norm < 1.0:
+        return False
+    cosine = abs(float(np.dot(first_vector, second_vector) / (first_norm * second_norm)))
+    return cosine > np.cos(np.deg2rad(25.0))
 
 
 def _candidates(
@@ -199,8 +272,8 @@ def _candidates(
     found: list[tuple[np.ndarray, np.ndarray]] = []
     min_area = 0.04 * float(width * height)
     for family_y, family_x in (families, (families[1], families[0])):
-        lines_y = _longest(family_y, 4)
-        lines_x = _longest(family_x, 4)
+        lines_y = _longest(family_y, 6)
+        lines_x = _longest(family_x, 6)
         for line_y0, line_y1 in combinations(lines_y, 2):
             for line_x0, line_x1 in combinations(lines_x, 2):
                 # Camera-relative axes: the lower image line is y = 0 (near
@@ -295,11 +368,22 @@ def _quad(
     }
 
 
-def _intersect(first: Line, second: Line) -> tuple[float, float] | None:
+def _intersect(
+    first: Line,
+    second: Line,
+    min_abs_sine: float = _MIN_CORNER_SINE,
+) -> tuple[float, float] | None:
+    """Intersection of two infinite lines.
+
+    ``min_abs_sine`` is ``|sin|`` of the angle between them. Quad corners use
+    a small gate so a perspective pair can meet. A pair that is still too
+    shallow lands far outside the frame and is dropped by :func:`_inside`.
+    """
+
     c1, s1 = np.cos(first.theta), np.sin(first.theta)
     c2, s2 = np.cos(second.theta), np.sin(second.theta)
     det = c1 * s2 - s1 * c2
-    if abs(det) < 0.2:
+    if abs(det) < min_abs_sine:
         return None
     x_coord = (first.rho * s2 - s1 * second.rho) / det
     y_coord = (c1 * second.rho - first.rho * c2) / det
@@ -309,8 +393,10 @@ def _intersect(first: Line, second: Line) -> tuple[float, float] | None:
 
 
 def _inside(point: tuple[float, float], width: int, height: int) -> bool:
+    """Keep corners that sit just outside a cropped broadcast frame."""
+
     x_coord, y_coord = point
-    return -0.25 * width <= x_coord <= 1.25 * width and -0.25 * height <= y_coord <= 1.25 * height
+    return -0.5 * width <= x_coord <= 1.5 * width and -0.5 * height <= y_coord <= 1.5 * height
 
 
 def _shoelace(polygon: np.ndarray) -> float:
@@ -338,18 +424,37 @@ def _different_scale(
     candidates: list[tuple[np.ndarray, np.ndarray]],
     settings: CalibrationConfig,
 ) -> int | None:
+    """Return another high-scoring homography that implies a different pitch size.
+
+    A reflection, or a second quad of the same markings, keeps every distance
+    and is not a second guess. A half-pitch or penalty-box span changes those
+    distances. Thick raster lines can shift a corner by about a meter; that
+    is still the same scale.
+    """
+
     probe = candidates[best_index][1]
     center = probe.mean(axis=0, keepdims=True)
     probe_pixels = np.vstack([probe, center])
-    best_h = homographies[best_index]
-    best_meters = project_points(best_h, probe_pixels)
+    best_meters = project_points(homographies[best_index], probe_pixels)
+    best_scale = _pairwise_scale(best_meters)
+    if not np.isfinite(best_scale):
+        return ranked[1] if len(ranked) > 1 else None
+    tolerance = max(settings.same_solution_tol_m, 0.05 * best_scale)
     for index in ranked[1:]:
         other = project_points(homographies[index], probe_pixels)
-        if not np.isfinite(other).all() or not np.isfinite(best_meters).all():
+        other_scale = _pairwise_scale(other)
+        if not np.isfinite(other_scale):
             return index
-        if float(np.max(np.linalg.norm(best_meters - other, axis=1))) > settings.same_solution_tol_m:
+        if abs(best_scale - other_scale) > tolerance:
             return index
     return None
+
+
+def _pairwise_scale(meters: np.ndarray) -> float:
+    if not np.isfinite(meters).all():
+        return float("nan")
+    deltas = meters[:, None, :] - meters[None, :, :]
+    return float(np.max(np.linalg.norm(deltas, axis=2)))
 
 
 def _refine_if_better(

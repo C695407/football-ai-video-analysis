@@ -116,17 +116,22 @@ def white_on_grass_mask(image: np.ndarray, settings: CalibrationConfig) -> np.nd
 
 
 def line_from_endpoints(x1: float, y1: float, x2: float, y2: float) -> Line | None:
+    """Infinite line through the segment. ``x cos theta + y sin theta = rho``.
+
+    ``theta`` is kept in ``[0, pi)``. Adding ``pi`` and reducing modulo ``pi``
+    does not flip the normal, so ``rho`` keeps its sign. Forcing ``rho`` to be
+    positive used to mirror lines on one side of the frame and made their
+    intersections miss the pitch.
+    """
+
     dx = x2 - x1
     dy = y2 - y1
     length = float(np.hypot(dx, dy))
     if length < 1.0:
         return None
     theta = float((np.arctan2(dy, dx) + np.pi / 2.0) % np.pi)
-    rho = x1 * np.cos(theta) + y1 * np.sin(theta)
-    if rho < 0.0:
-        rho = -rho
-        theta = float((theta + np.pi) % np.pi)
-    return Line(rho=float(rho), theta=theta, length=length, x1=x1, y1=y1, x2=x2, y2=y2)
+    rho = float(x1 * np.cos(theta) + y1 * np.sin(theta))
+    return Line(rho=rho, theta=theta, length=length, x1=x1, y1=y1, x2=x2, y2=y2)
 
 
 def _downsample(image: np.ndarray, max_side: int) -> tuple[np.ndarray, int]:
@@ -192,8 +197,12 @@ def _hough_numpy(mask: np.ndarray, settings: CalibrationConfig) -> list[Line]:
     for index in range(thetas.size):
         column = rho_index[valid[:, index], index]
         np.add.at(accumulator[index], column, 1)
-    min_votes = max(12, int(0.02 * x_sample.size))
-    peaks = _peaks(accumulator, thetas, rho_max, min_votes, limit=16)
+    # A fixed fraction of the sample count hides the 18-yard line once the
+    # touchlines dominate the accumulator. Keep peaks that are still a
+    # meaningful share of the strongest line.
+    strongest = int(accumulator.max()) if accumulator.size else 0
+    min_votes = max(12, int(0.18 * strongest))
+    peaks = _peaks(accumulator, thetas, rho_max, min_votes, limit=24)
     min_length = settings.min_line_length_ratio * float(max(mask.shape))
     lines: list[Line] = []
     full_x = xs.astype(np.float64)

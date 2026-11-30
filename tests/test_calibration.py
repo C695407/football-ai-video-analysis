@@ -186,6 +186,122 @@ def test_known_line_endpoints_project_the_touchline_to_105_meters():
     assert width == pytest.approx(68.0, abs=EXACT_LENGTH_TOLERANCE_M)
 
 
+def test_right_end_lines_still_meet_the_touchline():
+    """The side whose raw rho is negative must not be mirrored off the frame.
+
+    On some platforms that side is the longer transverse family. Its pairs
+    used to miss the 0.2 sine gate or land far outside the image, so the
+    exact trapezoid returned ``no_quad``.
+    """
+
+    inverse = dlt_homography(_CORNERS_M, _CORNERS_PX)
+    lines, white = _white_and_lines(inverse)
+    kept = []
+    kept_white: list[np.ndarray] = []
+    model = pitch_model(105.0, 68.0)
+    for line, segment in zip(lines, model.segments, strict=True):
+        transverse = abs(np.degrees(line.theta) - 90.0) > 1.0
+        right_end = line.theta > np.pi / 2.0
+        if not transverse or right_end:
+            kept.append(line)
+            start = np.array(segment.start, dtype=np.float64)
+            end = np.array(segment.end, dtype=np.float64)
+            for scale in np.linspace(0.0, 1.0, 24):
+                meters = start * (1.0 - scale) + end * scale
+                kept_white.append(project_points(inverse, meters.reshape(1, 2))[0])
+    fit = estimate_homography(kept, np.asarray(kept_white), (640, 360), model, CalibrationConfig())
+    assert fit.valid is True, fit.reason
+    assert fit.homography is not None
+    ends = project_points(fit.homography, _CORNERS_PX[:2])
+    length = float(np.linalg.norm(ends[1] - ends[0]))
+    assert length == pytest.approx(105.0, abs=EXACT_LENGTH_TOLERANCE_M)
+
+
+def test_penalty_area_perspective_lines_form_a_quad():
+    """Goal line, 6-yard line, and 18-yard line share a vanishing point.
+
+    Their image angles span more than the old 12° family bucket, which is the
+    view that returned ``no_quad`` / ``no_line_families`` on a penalty-area
+    broadcast. The 18-yard depth must come back as about 16.5 m.
+    """
+
+    penalty_meters = np.array([[0.0, 0.0], [22.0, 0.0], [22.0, 68.0], [0.0, 68.0]], dtype=np.float64)
+    penalty_pixels = np.array([[70.0, 340.0], [590.0, 300.0], [500.0, 36.0], [120.0, 48.0]], dtype=np.float64)
+    inverse = dlt_homography(penalty_meters, penalty_pixels)
+    model = pitch_model(105.0, 68.0)
+    lines = []
+    samples: list[np.ndarray] = []
+    transverse: list[float] = []
+    for segment in model.segments:
+        start_m = np.array(segment.start, dtype=np.float64)
+        end_m = np.array(segment.end, dtype=np.float64)
+        start = project_points(inverse, start_m.reshape(1, 2))[0]
+        end = project_points(inverse, end_m.reshape(1, 2))[0]
+        if max(start[0], end[0]) < -40 or min(start[0], end[0]) > 680:
+            continue
+        if max(start[1], end[1]) < -40 or min(start[1], end[1]) > 400:
+            continue
+        line = line_from_endpoints(float(start[0]), float(start[1]), float(end[0]), float(end[1]))
+        assert line is not None
+        lines.append(line)
+        if abs(start_m[0] - end_m[0]) < 1e-6:
+            transverse.append(float(np.degrees(line.theta)))
+        for scale in np.linspace(0.0, 1.0, 24):
+            meters = start_m * (1.0 - scale) + end_m * scale
+            samples.append(project_points(inverse, meters.reshape(1, 2))[0])
+    assert max(transverse) - min(transverse) > 12.0
+    fit = estimate_homography(lines, np.asarray(samples), (640, 360), model, CalibrationConfig())
+    assert fit.valid is True, fit.reason
+    assert fit.homography is not None
+    goal = project_points(inverse, np.array([[0.0, 34.0]], dtype=np.float64))
+    eighteen = project_points(inverse, np.array([[16.5, 34.0]], dtype=np.float64))
+    recovered = project_points(fit.homography, np.vstack([goal, eighteen]))
+    depth = float(np.linalg.norm(recovered[1] - recovered[0]))
+    assert depth == pytest.approx(16.5, abs=EXACT_LENGTH_TOLERANCE_M)
+
+
+def test_rendered_penalty_area_recovers_the_eighteen_yard_line():
+    """A drawn penalty box must yield a homography, not ``no_quad``.
+
+    The 18-yard line is shorter than the touchlines, and its image angle is
+    not within 12° of the goal line. Both used to be dropped before a quad
+    could be built.
+    """
+
+    region_m = np.array([[0.0, 0.0], [22.0, 0.0], [22.0, 68.0], [0.0, 68.0]], dtype=np.float64)
+    region_px = np.array([[70.0, 340.0], [590.0, 300.0], [500.0, 36.0], [120.0, 48.0]], dtype=np.float64)
+    inverse = dlt_homography(region_m, region_px)
+    model = pitch_model(105.0, 68.0)
+    image = np.zeros((360, 640, 3), dtype=np.uint8)
+    image[:] = (40, 140, 50)
+    for segment in model.segments:
+        start = project_points(inverse, np.array([segment.start], dtype=np.float64))[0]
+        end = project_points(inverse, np.array([segment.end], dtype=np.float64))[0]
+        if max(start[0], end[0]) < -20 or min(start[0], end[0]) > 660:
+            continue
+        if max(start[1], end[1]) < -20 or min(start[1], end[1]) > 380:
+            continue
+        _paint(image, start, end, 2)
+    evidence = detect_lines(image, CalibrationConfig())
+    assert evidence is not None
+    transverse = [line for line in evidence.lines if abs(np.degrees(line.theta) - 90.0) > 20.0]
+    assert len(transverse) >= 2
+    fit = estimate_homography(
+        evidence.lines,
+        evidence.white_xy,
+        (640, 360),
+        model,
+        CalibrationConfig(),
+    )
+    assert fit.valid is True, fit.reason
+    assert fit.homography is not None
+    goal = project_points(inverse, np.array([[0.0, 34.0]], dtype=np.float64))
+    eighteen = project_points(inverse, np.array([[16.5, 34.0]], dtype=np.float64))
+    recovered = project_points(fit.homography, np.vstack([goal, eighteen]))
+    depth = float(np.linalg.norm(recovered[1] - recovered[0]))
+    assert depth == pytest.approx(16.5, abs=RASTER_LENGTH_TOLERANCE_M)
+
+
 def test_rendered_pitch_length_stays_inside_the_raster_tolerance():
     image, _homography = render_pitch(_RASTER_PX, extend_halfway=True)
     evidence = detect_lines(image, CalibrationConfig())

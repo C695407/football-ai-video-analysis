@@ -45,13 +45,15 @@
 - `football-ai quality --run-dir <已有运行目录>`：只根据目录里已有的 JSON 补写两份质量文件
 - `export_tracks`：写出 `standard_tracks.jsonl`、`standard_tracks_meta.json` 和 `standard_tracks.csv`。`stages.export_tracks: false` 时这一阶段记为 `skipped`
 - `football-ai export-tracks --run-dir <已有运行目录>`：只根据目录里已有的 JSON 补写三份标准轨迹文件。`--match-id` 可选
+- `football-ai web`：在这台电脑上打开本机工作台。浏览器只是界面，用来看首页、导航和比赛库。分析工作台、任务、结果、质量、导出和俱乐部在页面上标为即将推出
 - `extract_clip`：用 ffmpeg 剪切时间窗，不修改源视频
 
 ## 环境
 
 - Python 3.11 或更高版本（推荐 3.12）
 - ffmpeg 与 ffprobe 在 `PATH` 中。未安装时，探测和剪切会给出明确的安装提示
-- 基础运行依赖是 PyYAML 和 NumPy。测试额外需要 pytest
+- 基础运行依赖是 PyYAML 和 NumPy。测试额外需要 pytest，以及比赛库测试用的 Starlette 与 HTTPX
+- 本机网站是可选的 `web` 额外依赖（Starlette、Jinja2、Uvicorn）。它不安装 PyTorch。已经装好 CUDA 版 torch 时，不要为了打开网站去执行 `pip install -e ".[all]"` 或 `pip install -e ".[ml]"`，那会按 pyproject 里的 torch 版本重新解析，可能把现有的 CUDA 轮子换成别的构建
 - 真正跑检测、读视频帧或写标注预览时再安装可选的 `ml` 额外依赖（Ultralytics、PyTorch、OpenCV headless）。不装也能跑通单元测试、`probe`，以及只根据 `detections.jsonl` 做的追踪
 - 用 RapidOCR 读球衣号码时再安装可选的 `ocr` 额外依赖。不装也能跑通单元测试；把 `jersey_ocr.backend` 设为 `noop` 可以只写出身份、不读号码
 
@@ -85,6 +87,16 @@ python3 -m venv .venv
 
 ```bash
 .venv/bin/pip install -e ".[all]"
+```
+
+只打开本机网站时（不改动已经装好的 PyTorch）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[web]"
+```
+
+```bash
+.venv/bin/pip install -e ".[web]"
 ```
 
 RTX 5060 8 GB 显存请使用带 CUDA 的 PyTorch 轮子，并保持配置里的 FP16。`runtime.device: auto` 在没有 CUDA 时会改用 CPU，并以 FP32 推理，不会假装自己在用半精度。显存不够时，把 `detection.batch_size` 或 `detection.imgsz` 调小。默认组合是 `yolo11s.pt`、`imgsz: 960`、`batch_size: 8`、FP16。
@@ -132,6 +144,7 @@ python -m football_ai probe <video_path> --json
 python -m football_ai run --video <video_path>
 python -m football_ai quality --run-dir <已有运行目录>
 python -m football_ai export-tracks --run-dir <已有运行目录>
+python -m football_ai web --workspace <运行目录的父文件夹>
 ```
 
 - `--video` 覆盖配置里的 `input.video_path`。默认配置故意留空。
@@ -139,7 +152,35 @@ python -m football_ai export-tracks --run-dir <已有运行目录>
 - `--output` 是这一次运行的目录。省略时使用 `outputs/<run_id>/`。
 - 省略 `--config` 时，如果当前目录有 `configs/default.yaml` 就加载它，否则使用与该文件相同的内置默认值。
 
-`detect`、`track`、`jersey_ocr`、`calibrate`、`metrics`、`report`、`quality` 和 `export_tracks` 完成后状态是 `succeeded`。某个镜头没有标出球场时，标定阶段仍然是 `succeeded`，只是该镜头的坐标为空；报告同样是 `succeeded`，没有米制轨迹的球员距离和速度留空。质量报告在分母为 0 时把比值留空，不写成 0。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 或 `ocr` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。没有成功标定的镜头上，距离和速度保持为空。
+`detect`、`track`、`jersey_ocr`、`calibrate`、`metrics`、`report`、`quality` 和 `export_tracks` 完成后状态是 `succeeded`。某个镜头没有标出球场时，标定阶段仍然是 `succeeded`，只是该镜头的坐标为空；报告同样是 `succeeded`，没有米制轨迹的球员距离和速度留空。质量报告在分母为 0 时把比值留空，不写成 0。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml`、`ocr` 或 `web` 额外依赖、配置无效、输出目录非空、阶段失败、网站地址或端口无效）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。没有成功标定的镜头上，距离和速度保持为空。
+
+## 本机网站（V1 第 1 步）
+
+网站只跑在这台电脑上。浏览器是界面，分析引擎仍是原来的 `football-ai run`。没有账号，也不会把比赛上传到别处。页面是简体中文。
+
+版式用深色侧栏、球场绿强调色和一张比赛列表，接近职业跟踪数据工作台的用法，方便以后把结果页接进来。样式和模板是本仓库自己写的，不使用其他产品的名称、标识或页面代码。
+
+启动前先安装 `web` 额外依赖。在 Windows 上，于仓库根目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[web]"
+.\.venv\Scripts\football-ai.exe web --workspace <运行目录的父文件夹>
+```
+
+然后在浏览器打开命令打印出来的地址。默认是 `http://127.0.0.1:8765/`。`--host` 和 `--port` 可以改，也可以用环境变量 `FOOTBALL_AI_WEB_HOST`、`FOOTBALL_AI_WEB_PORT`。不改的时候只监听本机回环地址。
+
+工作区按这个顺序决定，都不会使用仓库里写死的个人路径：
+
+1. `--workspace`
+2. 环境变量 `FOOTBALL_AI_WORKSPACE`
+3. 配置里的 `output.directory`（在仓库根目录启动、且存在 `configs/default.yaml` 时，就是相对当前目录的 `outputs`）
+4. 当前目录下的 `outputs`
+
+比赛库只认目录里的 `run_manifest.json`。它会看工作区本身，以及最多三层子目录，不跟随指向目录的符号链接。列表里的运行编号、分析窗口和视频文件名都来自这份清单；文件名只显示最后一段，不把完整路径放进页面。质量报告和标准轨迹只根据文件在不在来标记。采样率和 `sampling_method` 只在 `standard_tracks_meta.json` 读得到时才显示，没有就留空，不会写成 0，也不会当成 10 FPS。容器帧率只来自 `video_meta.json` 的 `fps`，并标明它不是分析采样率。
+
+工作区是空的、目录不存在，或还没有任何运行时，比赛库有单独的空状态。刷新页面会重新扫描。
+
+导航里的分析工作台、任务、比赛结果、数据质量、数据导出和俱乐部会打开，但标题下写着「即将推出」。这些页面不能选视频、不能看进度、不能打开热力图，也不能下载文件。
 
 ## 运行目录
 
@@ -342,6 +383,7 @@ outputs/<run_id>/
 │   ├── report/
 │   ├── quality/
 │   ├── export/
+│   ├── web/
 │   ├── pipeline.py
 │   ├── schemas.py
 │   └── video/
@@ -350,4 +392,4 @@ outputs/<run_id>/
 
 ## 许可证与范围
 
-实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。球场标定是本仓库的白线几何和单应矩阵，热力图画在米制平面上，不复制其他分析仓库的热力图代码。比赛报告读取这些已有产物，写成 JSON 和一份可离线打开的 HTML，不复制其他项目的报告模板。数据质量报告同样只读这些产物，并说明当前球场原点在近端边线与左侧球门线的交点，而不是 SkillCorner 的球场中心，质量报告本身不做坐标转换。标准轨迹导出在此之后把已有的米制坐标平移到球场中心，保留真实时间戳，不重采样，也不改写质量报告。基础安装不依赖 PyTorch 或 OCR 运行库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR。单元测试里的标定和指标使用 NumPy，不需要 GPU，也不下载权重。
+实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。球场标定是本仓库的白线几何和单应矩阵，热力图画在米制平面上，不复制其他分析仓库的热力图代码。比赛报告读取这些已有产物，写成 JSON 和一份可离线打开的 HTML，不复制其他项目的报告模板。数据质量报告同样只读这些产物，并说明当前球场原点在近端边线与左侧球门线的交点，而不是 SkillCorner 的球场中心，质量报告本身不做坐标转换。标准轨迹导出在此之后把已有的米制坐标平移到球场中心，保留真实时间戳，不重采样，也不改写质量报告。本机网站是可选的 `web` 额外依赖，只读取已经写好的运行目录，不改写分析结果。基础安装不依赖 PyTorch、OCR 或网站库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR，只有安装 `web` 额外依赖后才会启动本机页面。单元测试里的标定、指标和比赛库使用 NumPy 与本地假运行目录，不需要 GPU，也不下载权重。

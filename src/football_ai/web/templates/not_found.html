@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  {% if missing_run %}
+  <h2>没有这场运行</h2>
+  <p>比赛库里没有这个目录。回到比赛库查看当前工作区里扫到的运行。</p>
+  {% else %}
+  <h2>没有这个页面</h2>
+  <p>地址不在本机工作台里。</p>
+  {% endif %}
+  <div class="actions"><a class="button" href="/library">返回比赛库</a></div>
+</section>
+{% endblock %}

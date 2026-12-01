@@ -20,7 +20,21 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = [
+    "pytest>=8.0",
+    # The website tests use Starlette's TestClient. These do not install torch.
+    "starlette>=1.0,<2",
+    "jinja2>=3.1",
+    # Starlette 1.x TestClient expects httpx2. The site itself does not import it.
+    "httpx2>=2.2",
+]
+# Local workbench only. Do not combine this extra with a command that reinstalls
+# torch: the Windows GPU environment keeps its existing CUDA wheel.
+web = [
+    "starlette>=1.0,<2",
+    "jinja2>=3.1",
+    "uvicorn>=0.32",
+]
 ml = [
     "ultralytics>=8.3.0",
     "torch>=2.2.0",
@@ -41,6 +55,9 @@ football-ai = "football_ai.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"football_ai.web" = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

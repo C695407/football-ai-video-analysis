@@ -168,7 +168,6 @@ def test_browsing_does_not_rewrite_run_files(tmp_path: Path):
 
 def test_later_sections_are_placeholders(tmp_path: Path):
     expected = {
-        "/results": "球场轨迹",
         "/quality": "质量报告",
         "/export": "下载 JSONL、CSV 和元数据",
         "/clubs": "俱乐部、球队和名单",

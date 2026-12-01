@@ -196,6 +196,37 @@
     .recent li:first-child a { border-top: 0; padding-top: 0; }
     .recent strong { display: block; }
     .recent em { font-style: normal; }
+    .pitch-map {
+      width: 100%;
+      max-width: 760px;
+      background: #e7f6e4;
+      border: 1px solid #8fbf8c;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .pitch-map svg { width: 100%; height: auto; display: block; }
+    .heatmap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .heatmap-grid figure { margin: 0; }
+    .heatmap-grid img {
+      width: 100%;
+      height: auto;
+      background: #d7efd4;
+      border-radius: 8px;
+      border: 1px solid var(--stroke);
+    }
+    .heatmap-grid figcaption { color: var(--soft); font-size: 13px; margin-top: 6px; }
+    video.annotated {
+      width: 100%;
+      max-width: 760px;
+      background: #101611;
+      border-radius: 8px;
+    }
+    td.missing, .missing { color: var(--soft); }
     @media (max-width: 900px) {
       .shell { display: block; }
       .side { width: auto; }

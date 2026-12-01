@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">{{ run.video_filename }}。数字来自这次运行已经写出的文件，单位是米和米/秒。空着的值是未知，不是 0。</p>
+<p class="workspace">目录 <code>{{ run.relative_path }}</code> · 工作区 <code>{{ workspace }}</code></p>
+<p class="hint">本页只查看，不下载 JSONL、CSV 或质量报告，也不改写运行目录。</p>
+<section class="facts">
+  <article class="card fact"><span>分析窗口</span><strong>{{ run.window }}</strong></article>
+  <article class="card fact"><span>球场长度</span><strong data-field="pitch-length">{{ result.pitch_length_m.text }}{% if result.pitch_known %} 米{% endif %}</strong></article>
+  <article class="card fact"><span>球场宽度</span><strong data-field="pitch-width">{{ result.pitch_width_m.text }}{% if result.pitch_known %} 米{% endif %}</strong></article>
+  <article class="card fact"><span>跑动来源</span><strong>{{ result.physical_source or "未生成" }}</strong></article>
+</section>
+
+<section class="panel" id="physical">
+  <h2>跑动数据</h2>
+  <p class="hint">距离用米，速度用米/秒。没有标定轨迹的球员留空，不写成 0。</p>
+  {% for note in result.physical_notes %}
+  <p class="banner">{{ note }}</p>
+  {% endfor %}
+  {% if result.players %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>球员</th>
+          <th>队伍</th>
+          <th>号码</th>
+          <th>{{ result.distance_header }}</th>
+          <th>{{ result.speed_header }}</th>
+          <th>冲刺次数</th>
+          <th>冲刺距离（米）</th>
+          <th>冲刺时长（秒）</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for player in result.players %}
+        <tr data-player="{{ player.key }}">
+          <td>{{ player.key }}{% if player.speed_caution %}<span class="sub">{{ player.speed_caution }}</span>{% endif %}</td>
+          <td data-field="team" data-value="{{ player.team }}">{% if player.team %}{{ player.team }}{% else %}—{% endif %}</td>
+          <td data-field="jersey" data-value="{{ player.jersey.value }}">{{ player.jersey.text }}</td>
+          <td data-field="distance_m" data-value="{{ player.distance_m.value }}">{{ player.distance_m.text }}</td>
+          <td data-field="max_speed_mps" data-value="{{ player.max_speed_mps.value }}">{{ player.max_speed_mps.text }}</td>
+          <td data-field="sprint_count" data-value="{{ player.sprint_count.value }}">{{ player.sprint_count.text }}</td>
+          <td data-field="sprint_distance_m" data-value="{{ player.sprint_distance_m.value }}">{{ player.sprint_distance_m.text }}</td>
+          <td data-field="sprint_duration_sec" data-value="{{ player.sprint_duration_sec.value }}">{{ player.sprint_duration_sec.text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif result.physical_source %}
+  <p>这份汇总里没有球员。距离和速度没有写成 0。</p>
+  {% else %}
+  <p>还没有跑动数据。metrics_summary.json、report.json 和 players_summary.csv 都没有可读的球员列表。</p>
+  {% endif %}
+  {% if result.totals %}
+  <p class="hint">报告合计（只显示报告里已经写下的数）：距离 {{ result.totals.distance_m.text }} 米，最高速度 {{ result.totals.max_speed_mps.text }} 米/秒，冲刺 {{ result.totals.sprint_count.text }} 次。</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="tracks">
+  <h2>球场轨迹</h2>
+  {% if result.pitch_known %}
+  <p class="hint">角点原点在近端边线与左侧球门线的交点。中心坐标只在 <code>pitch_x_m</code> 和 <code>pitch_y_m</code> 都有米制数值时换算：<code>{{ result.formula_x }}</code>，<code>{{ result.formula_y }}</code>。任一为空则中心坐标留空，不会把空当成 0。y 不翻转，超出球场的 y 不裁剪。画面上方是 +y（远端边线）。</p>
+  {% else %}
+  <p class="banner">没有读到球场长和宽，所以没有换算到球场中心。已有的角点坐标照原样显示，空坐标保持为空。</p>
+  {% endif %}
+  <p class="hint"><code>tracks.jsonl</code> 里的框是检测，即使米制坐标为空。标成推断的不会写成检测。</p>
+  {% if result.tracks_state == "absent" %}
+  <p>还没有 tracks.jsonl。</p>
+  {% elif result.tracks_state == "unreadable" %}
+  <p>tracks.jsonl 无法读取。坐标留空，没有当成 0。</p>
+  {% else %}
+  <p data-track-counts>检测 {{ result.detected }} 个框，坐标为空的也算检测。成对米制坐标 {{ result.with_coordinates }} 个，坐标为空 {{ result.without_coordinates }} 个。{% if result.inferred %}另有 {{ result.inferred }} 个框标成推断，没有写成检测。{% endif %}</p>
+  {% if result.track_note %}<p class="banner">{{ result.track_note }}</p>{% endif %}
+  {% if result.table_truncated or result.plot_truncated %}
+  <p class="hint">轨迹很长，页面只展示其中一部分。文件本身没有被抽样改写。</p>
+  {% endif %}
+  {% if result.plot %}
+  <div class="pitch-map">
+    <svg viewBox="0 0 {{ result.plot.width }} {{ result.plot.height }}" role="img" aria-label="球场轨迹">
+      <rect x="{{ result.plot.pitch.x }}" y="{{ result.plot.pitch.y }}" width="{{ result.plot.pitch.w }}" height="{{ result.plot.pitch.h }}" fill="#c5e4c2" stroke="#14661c" stroke-width="2"></rect>
+      {% for box in result.plot.boxes %}
+      <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.w }}" height="{{ box.h }}" fill="none" stroke="#14661c" stroke-width="1.5"></rect>
+      {% endfor %}
+      <line x1="{{ result.plot.halfway.x1 }}" y1="{{ result.plot.halfway.y1 }}" x2="{{ result.plot.halfway.x2 }}" y2="{{ result.plot.halfway.y2 }}" stroke="#14661c" stroke-width="1.5"></line>
+      {% if result.plot.circle %}
+      <circle cx="{{ result.plot.circle.cx }}" cy="{{ result.plot.circle.cy }}" r="{{ result.plot.circle.r }}" fill="none" stroke="#14661c" stroke-width="1.5"></circle>
+      {% endif %}
+      {% for dot in result.plot.dots %}
+      <circle cx="{{ dot.cx }}" cy="{{ dot.cy }}" r="{% if dot.outside %}5.5{% else %}4{% endif %}" fill="{{ dot.fill }}" data-source="{{ dot.source }}" data-x="{{ dot.x_value }}" data-y="{{ dot.y_value }}"></circle>
+      {% endfor %}
+    </svg>
+  </div>
+  <p class="hint">绿点和金色点是两队检测。深色点是球或未分队。红色点是推断，不是检测。</p>
+  {% elif result.pitch_known %}
+  <p>没有成对的米制坐标可以画到球场上。</p>
+  {% endif %}
+  {% if result.points %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>帧</th>
+          <th>时间（秒）</th>
+          <th>对象</th>
+          <th>来源</th>
+          <th>角点 x（米）</th>
+          <th>角点 y（米）</th>
+          <th>中心 x（米）</th>
+          <th>中心 y（米）</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for point in result.points %}
+        <tr data-source="{{ point.source }}" data-pitch-x="{{ point.pitch_x.value }}" data-pitch-y="{{ point.pitch_y.value }}" data-x="{{ point.x.value }}" data-y="{{ point.y.value }}">
+          <td>{{ point.frame.text }}</td>
+          <td>{{ point.time.text }}</td>
+          <td>{{ point.class_label }}{% if point.player %} · {{ point.player }}{% endif %}</td>
+          <td>{{ point.source_label }}{% if point.outside %} · 超出球场{% endif %}</td>
+          <td>{{ point.pitch_x.text }}</td>
+          <td>{{ point.pitch_y.text }}</td>
+          <td>{{ point.x.text }}</td>
+          <td>{{ point.y.text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel" id="heatmaps">
+  <h2>热力图</h2>
+  <p class="hint">图片是 metrics 已经画在球场平面上的 PNG。近端边线在画面下方这一侧的约定与轨迹图一致。本页不重新生成。</p>
+  {% if result.heatmaps_state == "absent" %}
+  <p data-heatmaps="absent">还没有热力图。</p>
+  {% elif result.heatmaps_state == "unreadable" %}
+  <p data-heatmaps="unreadable">heatmaps/index.json 无法读取。</p>
+  {% elif result.heatmaps %}
+  <div class="heatmap-grid">
+    {% for item in result.heatmaps %}
+    <figure>
+      {% if item.exists %}
+      <img src="{{ item.href }}" alt="{{ item.alt }}">
+      {% else %}
+      <p data-heatmap="missing">{{ item.name }} 的图片不在磁盘上。页面没有重新生成。</p>
+      {% endif %}
+      <figcaption>{{ item.alt }}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p>热力图索引是空的。</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="video">
+  <h2>标注视频</h2>
+  {% if result.video_missing %}
+  <p data-annotated="missing">这次运行没有生成标注视频。页面不会补写，也不会重新编码。</p>
+  {% else %}
+  <p data-annotated="present">播放运行目录里已经有的 {{ result.video.name }}。这不是新编码的文件。</p>
+  {% if result.videos|length > 1 %}
+  <div class="shortcuts">
+    {% for item in result.videos %}
+    <a href="{{ item.view_href }}">{{ item.name }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <video class="annotated" controls preload="metadata" src="{{ result.video.href }}">浏览器不能内嵌这段视频时，文件仍在运行目录里。</video>
+  {% endif %}
+</section>
+
+<div class="actions">
+  <a class="button quiet" href="/results">返回比赛结果</a>
+  <a class="button quiet" href="{{ run.href }}">打开比赛库里的这场</a>
+</div>
+{% endblock %}

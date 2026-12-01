@@ -75,6 +75,10 @@ class QualityError(FootballAIError):
     """The quality report could not read an existing run or write its files."""
 
 
+class ExportError(FootballAIError):
+    """The tracking export could not read an existing run or write its files."""
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

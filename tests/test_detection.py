@@ -166,6 +166,9 @@ def test_default_pipeline_runs_detect_track_and_jersey_ocr():
     from football_ai.quality.stage import QualityStage
 
     assert isinstance(stages[6], QualityStage)
+    from football_ai.export.stage import ExportTracksStage
+
+    assert isinstance(stages[7], ExportTracksStage)
 
 
 def test_plan_respects_window_stride_and_max_frames():

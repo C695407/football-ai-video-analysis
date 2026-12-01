@@ -35,6 +35,9 @@ ARTIFACT_FILENAMES: dict[str, str] = {
     "report_html": "report.html",
     "quality_report": "quality_report.json",
     "quality_report_html": "quality_report.html",
+    "standard_tracks": "standard_tracks.jsonl",
+    "standard_tracks_meta": "standard_tracks_meta.json",
+    "standard_tracks_csv": "standard_tracks.csv",
 }
 
 
@@ -56,6 +59,9 @@ class RunPaths:
     report_html: Path
     quality_json: Path
     quality_html: Path
+    standard_tracks: Path
+    standard_tracks_meta: Path
+    standard_tracks_csv: Path
 
     @classmethod
     def for_root(cls, root: Path) -> RunPaths:
@@ -74,6 +80,9 @@ class RunPaths:
             report_html=root / ARTIFACT_FILENAMES["report_html"],
             quality_json=root / ARTIFACT_FILENAMES["quality_report"],
             quality_html=root / ARTIFACT_FILENAMES["quality_report_html"],
+            standard_tracks=root / ARTIFACT_FILENAMES["standard_tracks"],
+            standard_tracks_meta=root / ARTIFACT_FILENAMES["standard_tracks_meta"],
+            standard_tracks_csv=root / ARTIFACT_FILENAMES["standard_tracks_csv"],
         )
 
     def artifact_names(self) -> dict[str, str]:

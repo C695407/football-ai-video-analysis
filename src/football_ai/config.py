@@ -348,6 +348,7 @@ class StageToggles:
     metrics: bool = True
     report: bool = True
     quality: bool = True
+    export_tracks: bool = True
 
     def is_enabled(self, name: str) -> bool:
         if name not in STAGE_NAMES:

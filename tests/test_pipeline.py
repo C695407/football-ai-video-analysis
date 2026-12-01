@@ -149,6 +149,11 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert manifest.stages[5].status == STATUS_SUCCEEDED
     assert manifest.stages[6].name == "quality"
     assert manifest.stages[6].status == STATUS_SUCCEEDED
+    assert manifest.stages[7].name == "export_tracks"
+    assert manifest.stages[7].status == STATUS_SUCCEEDED
+    assert manifest.stages[7].metrics is not None
+    assert manifest.stages[7].metrics["sampling_method"] == "actual_frames_only"
+    assert manifest.stages[7].metrics["frames"] == 0
     report_path = tmp_path / "run" / "report.json"
     html_path = tmp_path / "run" / "report.html"
     quality_path = tmp_path / "run" / "quality_report.json"
@@ -157,6 +162,13 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert html_path.is_file()
     assert quality_path.is_file()
     assert quality_html.is_file()
+    export_meta = read_json(tmp_path / "run" / "standard_tracks_meta.json")
+    assert export_meta["sampling_method"] == "actual_frames_only"
+    assert export_meta["match_id"] is None
+    assert export_meta["run_id"] == "skip-run"
+    assert export_meta["claimed_complete_10fps_sample"] is False
+    assert (tmp_path / "run" / "standard_tracks.jsonl").is_file()
+    assert (tmp_path / "run" / "standard_tracks.csv").is_file()
     quality = read_json(quality_path)
     assert quality["overview"]["calibration_validity"]["shot"]["ratio"] is None
     assert quality["overview"]["calibration_validity"]["frame"]["ratio"] is None

@@ -59,7 +59,9 @@ def test_analyze_form_is_empty_and_has_no_upload(tmp_path: Path):
     assert "这一页还没有接到本机网站" not in page.text
     head, _, tail = page.text.partition("即将推出")
     assert 'href="/analyze"' in head
-    assert 'href="/jobs"' in tail
+    assert 'href="/jobs"' in head
+    assert 'href="/results"' in tail
+    assert 'href="/clubs"' in tail
     assert runner.launches == []
     assert "打开分析工作台" in home.text
     assert "<form" not in home.text.lower()
@@ -142,6 +144,8 @@ def test_start_keeps_blank_numbers_null_and_reports_the_run(tmp_path: Path):
     assert str(video.resolve()) not in page.text
     assert len(runner.launches) == 1
     launch = runner.launches[0]
+    assert f'/jobs/view?id={launch.run_id}' in page.text
+    assert "查看任务" in page.text
     assert launch.video_path == video.resolve()
     assert launch.duration_sec is None
     assert launch.start_sec is None

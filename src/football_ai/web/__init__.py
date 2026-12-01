@@ -2,8 +2,9 @@
 
 Importing this package does not import Starlette. The server module loads
 only when ``football-ai web`` starts, or when a test builds the app.
-The analysis page starts the existing CLI. The match library only reads
-finished runs.
+The analysis page starts the existing CLI. The jobs page reads that
+process, its log, and run_manifest.json. The match library only reads
+finished runs. Neither page rewrites a run directory.
 """
 
 from __future__ import annotations

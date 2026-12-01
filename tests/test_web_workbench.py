@@ -247,6 +247,8 @@ def test_job_record_keeps_nulls_and_the_view_does_not_print_zero(tmp_path: Path)
     assert payload["config_path"] is None
     assert payload["pid"] == 4242
     assert payload["status"] == "started"
+    assert payload["finished_at"] is None
+    assert payload["exit_code"] is None
     assert not launch.output_dir.exists()
     view = started_view(payload)
     assert view["start"] == "0 秒"

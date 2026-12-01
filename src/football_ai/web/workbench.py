@@ -15,10 +15,11 @@ import shlex
 import string
 import subprocess
 import sys
-from collections.abc import Mapping
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, quote, urlencode
 
 from football_ai.config import ConfigError, load_config, resolve_config_path
 from football_ai.errors import VideoNotFoundError, VideoUnreadableError
@@ -32,6 +33,9 @@ VIDEO_SUFFIXES = frozenset(
     {".mp4", ".mov", ".mkv", ".avi", ".ts", ".m2ts", ".m4v", ".mpeg", ".mpg", ".webm"}
 )
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\Z")
+# One lock for every rewrite of a ``.jobs/*.json`` file. Analysis artifacts
+# are never written under this lock.
+JOB_WRITE_LOCK = threading.Lock()
 _FLOAT_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\Z")
 _INT_RE = re.compile(r"\d+\Z")
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
@@ -249,8 +253,15 @@ class CliRunner:
     """Spawn ``football-ai run`` and return once the process exists.
 
     The run directory is created by that process, not by this runner.
-    Stdout and stderr go to the hidden job log for a later tasks page.
+    Stdout and stderr go to the hidden job log. ``watch`` reaps the child
+    and reports the exit code so the job record can leave ``started``.
     """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._processes: dict[str, object] = {}
+        self._exit_codes: dict[str, int] = {}
+        self._watched: set[str] = set()
 
     def start(self, launch: RunLaunch) -> int:
         launch.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -273,9 +284,74 @@ class CliRunner:
                 )
         except OSError as exc:
             raise WorkbenchStartError(f"无法启动分析进程：{exc}") from exc
-        if not isinstance(process.pid, int) or process.pid < 1:
+        if isinstance(process.pid, bool) or not isinstance(process.pid, int) or process.pid < 1:
             raise WorkbenchStartError("分析进程没有返回有效的进程号，不能把它记成已经启动。")
+        with self._lock:
+            self._processes[launch.run_id] = process
         return process.pid
+
+    def watch(self, run_id: str, on_exit: Callable[[str, int], None]) -> None:
+        """Reap ``run_id`` after its job file exists. Call this after ``write_job``."""
+
+        with self._lock:
+            if run_id in self._watched:
+                return
+            self._watched.add(run_id)
+            process = self._processes.get(run_id)
+        if process is None:
+            return
+        thread = threading.Thread(
+            target=self._reap,
+            args=(run_id, process, on_exit),
+            name=f"football-ai-job-{run_id}",
+            daemon=True,
+        )
+        thread.start()
+
+    def observed_exit_code(self, run_id: str) -> int | str:
+        """Return an exit code, ``running``, or ``unknown``.
+
+        An integer is the code this runner saw, including 0. ``unknown`` means
+        this process did not start the job, so the caller must not invent a code.
+        """
+
+        with self._lock:
+            if run_id in self._exit_codes:
+                return self._exit_codes[run_id]
+            process = self._processes.get(run_id)
+        if process is None:
+            return "unknown"
+        poll = getattr(process, "poll", None)
+        if not callable(poll):
+            return "unknown"
+        try:
+            code = poll()
+        except Exception:
+            return "unknown"
+        if code is None:
+            return "running"
+        if isinstance(code, bool) or not isinstance(code, int):
+            return "unknown"
+        with self._lock:
+            self._exit_codes[run_id] = code
+        return code
+
+    def _reap(self, run_id: str, process: object, on_exit: Callable[[str, int], None]) -> None:
+        wait = getattr(process, "wait", None)
+        if not callable(wait):
+            return
+        try:
+            code = wait()
+        except Exception:
+            return
+        if isinstance(code, bool) or not isinstance(code, int):
+            return
+        with self._lock:
+            self._exit_codes[run_id] = code
+        try:
+            on_exit(run_id, code)
+        except Exception:
+            return
 
 
 def write_job(
@@ -313,12 +389,22 @@ def write_job(
         "device": launch.device,
         "pid": pid,
         "started_at": format_timestamp(utcnow()),
+        "finished_at": None,
+        "exit_code": None,
         "cwd": str(launch.cwd),
         "argv": list(launch.argv),
         "log_path": str(launch.log_path),
         "error": error,
     }
     path = job_file(workspace, launch.run_id)
+    with JOB_WRITE_LOCK:
+        write_job_payload(path, payload)
+    return path
+
+
+def write_job_payload(path: Path, payload: Mapping[str, object]) -> None:
+    """Atomically replace one job JSON file. Does not touch a run directory."""
+
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(
@@ -326,7 +412,6 @@ def write_job(
         encoding="utf-8",
     )
     temporary.replace(path)
-    return path
 
 
 def job_file(workspace: Path, run_id: str) -> Path:
@@ -353,20 +438,34 @@ def load_job(workspace: Path, raw_id: object) -> dict[str, object] | None:
 def started_view(payload: Mapping[str, object]) -> dict[str, object]:
     """Template fields. Missing optional numbers stay descriptive, not 0."""
 
-    status = payload.get("status")
+    status = payload.get("status") if isinstance(payload.get("status"), str) else ""
     started = status == "started"
+    if status == "succeeded":
+        status_label = "已完成"
+    elif status == "failed":
+        status_label = "失败"
+    elif status == "started":
+        status_label = "已启动"
+    else:
+        status_label = "未能启动"
     pid = payload.get("pid")
     if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
         pid_value = None
     else:
         pid_value = pid
     config_path = payload.get("config_path")
+    run_id = payload.get("run_id")
+    jobs_href = None
+    if isinstance(run_id, str) and _RUN_ID_RE.fullmatch(run_id):
+        jobs_href = "/jobs/view?id=" + quote(run_id, safe="")
     return {
-        "run_id": payload.get("run_id") if isinstance(payload.get("run_id"), str) else "未知",
+        "run_id": run_id if isinstance(run_id, str) else "未知",
+        "jobs_href": jobs_href,
         "output_dir": payload.get("output_dir") if isinstance(payload.get("output_dir"), str) else "未知",
         "video_filename": video_filename(payload.get("video_path")) or "未知",
+        "status": status or "未知",
         "started": started,
-        "status_label": "已启动" if started else "未能启动",
+        "status_label": status_label,
         "error": payload.get("error") if isinstance(payload.get("error"), str) and payload.get("error") else None,
         "pid": pid_value,
         "start": _seconds_label(payload.get("start_sec"), omitted="沿用配置"),

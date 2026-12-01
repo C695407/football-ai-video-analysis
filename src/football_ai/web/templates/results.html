@@ -2,7 +2,7 @@
 {% block content %}
 <p class="lede">查看已经写在磁盘上的球场轨迹、跑动数据、热力图和标注视频。这一页只读运行目录，不重新计算，也不改写轨迹、报告、质量、导出或视频。</p>
 <p class="workspace">工作区 <code>{{ workspace }}</code>{% if problem is none %} · {{ runs|length }} 场{% endif %}</p>
-<p class="hint">单位是米和米/秒。数据质量、数据导出和俱乐部仍是即将推出。这里不能下载 JSONL 或 CSV。</p>
+<p class="hint">单位是米和米/秒。已有质量报告的运行可以打开数据质量。数据导出和俱乐部仍是即将推出。这里不能下载 JSONL 或 CSV。</p>
 {% if problem == "missing" %}
 <section class="panel empty">
   <h2>工作区目录不存在</h2>
@@ -32,6 +32,7 @@
         <td>
           <a class="name" href="{{ run.results_href }}">{{ run.run_id }}</a>
           <span class="sub">{{ run.relative_path }}</span>
+          {% if run.quality_href %}<span class="sub"><a href="{{ run.quality_href }}">数据质量</a></span>{% endif %}
         </td>
         <td>{{ run.video_filename }}<span class="sub">{{ run.window }}</span></td>
         <td><span class="pill {{ run.result_tracks_kind }}">{{ run.result_tracks }}</span></td>

@@ -175,5 +175,6 @@
 <div class="actions">
   <a class="button quiet" href="/results">返回比赛结果</a>
   <a class="button quiet" href="{{ run.href }}">打开比赛库里的这场</a>
+  {% if run.quality_href %}<a class="button quiet" href="{{ run.quality_href }}">打开数据质量</a>{% endif %}
 </div>
 {% endblock %}

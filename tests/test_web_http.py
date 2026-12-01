@@ -168,7 +168,6 @@ def test_browsing_does_not_rewrite_run_files(tmp_path: Path):
 
 def test_later_sections_are_placeholders(tmp_path: Path):
     expected = {
-        "/quality": "质量报告",
         "/export": "下载 JSONL、CSV 和元数据",
         "/clubs": "俱乐部、球队和名单",
     }
@@ -181,7 +180,14 @@ def test_later_sections_are_placeholders(tmp_path: Path):
             assert lead in page.text
             assert "<form" not in page.text.lower()
             assert "开始分析" not in page.text
+        quality = client.get("/quality")
         jobs = client.get("/jobs")
+    assert quality.status_code == 200
+    assert "数据质量" in quality.text
+    assert "还没有可以查看的运行" in quality.text
+    assert "这一页还没有接到本机网站" not in quality.text
+    assert "<form" not in quality.text.lower()
+    assert "开始分析" not in quality.text
     assert jobs.status_code == 200
     assert "查看分析进度" in jobs.text
     assert "这一页还没有接到本机网站" not in jobs.text

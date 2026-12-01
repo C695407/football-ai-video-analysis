@@ -5,7 +5,9 @@ The match library lists finished runs and does not rewrite artifacts.
 The analysis page starts the existing CLI and does not accept a video upload.
 The jobs page shows progress, the log, and failures for those starts.
 The results page reads tracks, physical data, heatmaps, and an annotated
-video when one was already written. It does not rewrite a run directory.
+video when one was already written. The quality page reads quality_report.json
+and quality_report.html when those files were already written. Neither page
+rewrites a run directory or runs a stage because someone opened it.
 """
 
 from __future__ import annotations
@@ -29,6 +31,12 @@ from football_ai.web.discovery import (
     window_label,
 )
 from football_ai.web.jobs import job_detail, list_job_views, record_process_exit
+from football_ai.web.quality import (
+    load_quality,
+    quality_href,
+    quality_link_for_directory,
+    resolve_quality_html,
+)
 from football_ai.web.results import (
     has_result_artifacts,
     load_result,
@@ -63,17 +71,12 @@ NAV: tuple[dict[str, object], ...] = (
     {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": False},
     {"key": "jobs", "href": "/jobs", "label": "任务", "later": False},
     {"key": "results", "href": "/results", "label": "比赛结果", "later": False},
-    {"key": "quality", "href": "/quality", "label": "数据质量", "later": True},
+    {"key": "quality", "href": "/quality", "label": "数据质量", "later": False},
     {"key": "export", "href": "/export", "label": "数据导出", "later": True},
     {"key": "clubs", "href": "/clubs", "label": "俱乐部", "later": True},
 )
 
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "quality": {
-        "title": "数据质量",
-        "eyebrow": "即将推出",
-        "lead": "在页面里打开已经生成的质量报告。",
-    },
     "export": {
         "title": "数据导出",
         "eyebrow": "即将推出",
@@ -257,6 +260,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             workspace=str(root),
             job=job,
             results_href=results_link_for_directory(scan, job.get("output_dir")),
+            quality_href=quality_link_for_directory(scan, job.get("output_dir")),
         )
 
     async def jobs_page(request: Request):
@@ -265,6 +269,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         for job in list_job_views(root, engine):
             row = dict(job)
             row["results_href"] = results_link_for_directory(scan, job.get("output_dir"))
+            row["quality_href"] = quality_link_for_directory(scan, job.get("output_dir"))
             jobs.append(row)
         return render(
             request,
@@ -300,6 +305,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             workspace=str(root),
             job=job,
             results_href=results_link_for_directory(scan, job.get("output_dir")),
+            quality_href=quality_link_for_directory(scan, job.get("output_dir")),
         )
 
     async def results_page(request: Request):
@@ -355,6 +361,54 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             raise HTTPException(status_code=404)
         return FileResponse(target, media_type=media_type_for(target))
 
+    async def quality_page(request: Request):
+        scan = discover_runs(root)
+        return render(
+            request,
+            "quality.html",
+            "quality",
+            title="数据质量",
+            eyebrow="本机",
+            workspace=str(scan.root),
+            problem=_problem(scan),
+            runs=[_quality_row(run) for run in scan.runs],
+        )
+
+    async def quality_detail(request: Request):
+        scan = discover_runs(root)
+        run = find_run(scan, request.query_params.get("path"))
+        if run is None:
+            raise HTTPException(status_code=404)
+        directory = run_directory(scan, run.relative_path)
+        if directory is None:
+            raise HTTPException(status_code=404)
+        loaded = load_quality(directory, relative_path=run.relative_path)
+        return render(
+            request,
+            "quality_view.html",
+            "quality",
+            title=run.run_id or "数据质量",
+            eyebrow="数据质量",
+            workspace=str(scan.root),
+            run=run_view(run),
+            quality=loaded,
+        )
+
+    async def quality_file(request: Request):
+        from starlette.responses import FileResponse
+
+        scan = discover_runs(root)
+        run = find_run(scan, request.query_params.get("path"))
+        if run is None:
+            raise HTTPException(status_code=404)
+        directory = run_directory(scan, run.relative_path)
+        if directory is None:
+            raise HTTPException(status_code=404)
+        target = resolve_quality_html(directory, request.query_params.get("name"))
+        if target is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(target, media_type="text/html; charset=utf-8")
+
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
 
@@ -365,11 +419,14 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
 
     async def not_found(request: Request, exc: HTTPException):
         path = request.url.path.rstrip("/")
-        missing_run = path in {"/library/view", "/results/view"}
+        missing_run = path in {"/library/view", "/results/view", "/quality/view"}
         detail = None
         if path == "/results/media":
             title = "没有这个文件"
             detail = "这个地址只能打开运行目录里已经写好的热力图或标注视频。"
+        elif path == "/quality/file":
+            title = "没有这个文件"
+            detail = "这个地址只能打开运行目录里已经写好的 quality_report.html。"
         elif missing_run:
             title = "没有这场运行"
         else:
@@ -396,7 +453,9 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         Route("/results", results_page),
         Route("/results/view", results_detail),
         Route("/results/media", results_media),
-        Route("/quality", placeholder("quality")),
+        Route("/quality", quality_page),
+        Route("/quality/view", quality_detail),
+        Route("/quality/file", quality_file),
         Route("/export", placeholder("export")),
         Route("/clubs", placeholder("clubs")),
     ]
@@ -519,6 +578,7 @@ def run_view(run: RunRecord) -> dict[str, object]:
         ],
         "annotated": list(flags.annotated),
         "results_href": results_href(run.relative_path) if has_result_artifacts(flags) else None,
+        "quality_href": quality_href(run.relative_path) if flags.quality_present else None,
         "result_tracks": "已有" if flags.tracks_jsonl else "未生成",
         "result_tracks_kind": "ok" if flags.tracks_jsonl else "no",
         "result_physical": "已有" if _physical_present(flags) else "未生成",
@@ -528,6 +588,16 @@ def run_view(run: RunRecord) -> dict[str, object]:
         "result_video": "已有" if flags.annotated else "未生成",
         "result_video_kind": "ok" if flags.annotated else "no",
     }
+
+
+def _quality_row(run: RunRecord) -> dict[str, object]:
+    view = run_view(run)
+    view["view_href"] = quality_href(run.relative_path)
+    view["json_label"] = "已有" if run.artifacts.quality_json else "未生成"
+    view["json_kind"] = "ok" if run.artifacts.quality_json else "no"
+    view["html_label"] = "已有" if run.artifacts.quality_html else "未生成"
+    view["html_kind"] = "ok" if run.artifacts.quality_html else "no"
+    return view
 
 
 def _result_row(run: RunRecord) -> dict[str, object]:

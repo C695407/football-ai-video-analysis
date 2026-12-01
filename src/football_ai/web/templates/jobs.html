@@ -2,7 +2,7 @@
 {% block content %}
 <p class="lede">查看分析进度、日志和失败原因。这里只列出从分析工作台启动的分析。刷新页面会在子进程退出后更新任务记录，不会改写轨迹、报告、质量、导出或视频文件。</p>
 <p class="workspace">工作区 <code>{{ workspace }}</code></p>
-<p class="hint">数据质量和数据导出仍是即将推出。这个页面不能下载文件。有分析结果时可以打开比赛结果。</p>
+<p class="hint">已有质量报告时可以打开数据质量。数据导出仍是即将推出。这个页面不能下载文件。有分析结果时可以打开比赛结果。</p>
 {% if jobs %}
 <div class="table-wrap">
   <table>
@@ -21,6 +21,7 @@
         <td>
           <a class="name" href="{{ job.href }}" data-job="{{ job.run_id }}">{{ job.run_id }}</a>
           {% if job.results_href %}<span class="sub"><a href="{{ job.results_href }}">比赛结果</a></span>{% endif %}
+          {% if job.quality_href %}<span class="sub"><a href="{{ job.quality_href }}">数据质量</a></span>{% endif %}
         </td>
         <td data-video="{{ job.video_filename }}">{{ job.video_filename }}</td>
         <td>

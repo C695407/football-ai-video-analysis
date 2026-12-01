@@ -61,7 +61,8 @@ def test_analyze_form_is_empty_and_has_no_upload(tmp_path: Path):
     assert 'href="/analyze"' in head
     assert 'href="/jobs"' in head
     assert 'href="/results"' in head
-    assert 'href="/quality"' in tail
+    assert 'href="/quality"' in head
+    assert 'href="/export"' in tail
     assert 'href="/clubs"' in tail
     assert runner.launches == []
     assert "打开分析工作台" in home.text

@@ -9,6 +9,7 @@
 </section>
 <div class="actions">
   <a class="button" href="/library">打开比赛库</a>
+  <a class="button quiet" href="/analyze">打开分析工作台</a>
 </div>
 {% if problem == "missing" %}
 <section class="panel">
@@ -40,14 +41,15 @@
 {% else %}
 <section class="panel">
   <h2>比赛库还是空的</h2>
-  <p>工作区里还没有 <code>run_manifest.json</code>。分析不会从这里开始。打开比赛库可以看见空状态说明。</p>
+  <p>工作区里还没有 <code>run_manifest.json</code>。在分析工作台填写本机视频路径并启动后，跑完的运行会出现在这里。打开比赛库可以看见空状态说明。</p>
 </section>
 {% endif %}
 <section class="panel">
   <h2>这一版做什么</h2>
   <ul>
-    <li>首页和比赛库只读取工作区里已经写好的运行目录。</li>
-    <li>分析工作台、任务、比赛结果、数据质量、数据导出和俱乐部都标着即将推出，页面不会假装已经能分析或下载。</li>
+    <li>首页和比赛库只读取工作区里已经写好的运行目录。浏览它们不会改写分析结果。</li>
+    <li>分析工作台可以选择本机视频路径，填写引擎已有的参数，并启动 <code>football-ai run</code>。视频不会通过浏览器上传。</li>
+    <li>任务、比赛结果、数据质量、数据导出和俱乐部仍标着即将推出。这些页面不能看进度，也不能下载文件。</li>
     <li>命令行仍然可用：<code>football-ai run</code>、<code>football-ai quality</code>、<code>football-ai export-tracks</code>。</li>
   </ul>
 </section>

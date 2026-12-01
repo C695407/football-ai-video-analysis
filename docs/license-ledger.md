@@ -41,7 +41,7 @@
 
 单场数据质量报告也是本仓库自己的实现：只读已经写好的 JSON，统计镜头、帧和点三级标定、坐标覆盖、号码置信度，以及报告里已经写好的速度提示，再写成 `quality_report.json` 与一份本地 HTML。它不重算速度，不把未知写成 0，也不复制其他项目的页面。没有新的必选依赖。
 
-本机工作台是可选的 `web` 额外依赖。页面由本仓库的模板渲染，版式参考职业跟踪数据产品常见的深色侧栏和比赛列表，没有复制 SkillCorner 或其他产品的页面代码、标识或样式表。Starlette、Jinja2、Uvicorn 都是 BSD-3-Clause，不把 AGPL 或 CC BY-NC 带进网站。安装 `web` 不会安装或替换 PyTorch。
+本机工作台是可选的 `web` 额外依赖。页面由本仓库的模板渲染，版式参考职业跟踪数据产品常见的深色侧栏和比赛列表，没有复制 SkillCorner 或其他产品的页面代码、标识或样式表。Starlette、Jinja2、Uvicorn 都是 BSD-3-Clause，不把 AGPL 或 CC BY-NC 带进网站。安装 `web` 不会安装或替换 PyTorch。分析工作台通过本机子进程调用已有的 `football-ai run`，这一步没有新增第三方包。
 
 ## 二、模型权重
 

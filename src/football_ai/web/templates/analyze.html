@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">选择这台电脑上的转播视频，设置分析引擎已经支持的参数，然后在本机启动。浏览器只提交路径，不会上传视频。</p>
+<p class="workspace">当前工作区 <code>{{ workspace }}</code></p>
+{% if errors %}
+<section class="alert" role="alert">
+  <strong>还不能启动</strong>
+  <ul>
+    {% for error in errors %}
+    <li>{{ error }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>视频</h2>
+  <form class="form" method="get" action="/analyze">
+    <input type="hidden" name="video" value="{{ values.video }}">
+    <input type="hidden" name="config" value="{{ values.config }}">
+    <input type="hidden" name="output" value="{{ values.output }}">
+    <input type="hidden" name="start" value="{{ values.start }}">
+    <input type="hidden" name="duration" value="{{ values.duration }}">
+    <input type="hidden" name="model" value="{{ values.model }}">
+    <input type="hidden" name="frame_stride" value="{{ values.frame_stride }}">
+    <input type="hidden" name="max_frames" value="{{ values.max_frames }}">
+    <input type="hidden" name="device" value="{{ values.device }}">
+    {% if values.save_annotated %}
+    <input type="hidden" name="save_annotated" value="yes">
+    {% endif %}
+    <label class="field">文件夹
+      <input type="text" name="browse" value="{{ values.browse }}" autocomplete="off" spellcheck="false" placeholder="这台电脑上的文件夹">
+      <span class="hint">填写文件夹后浏览。点文件名会把路径填进下面的视频栏，不会开始分析。</span>
+    </label>
+    <div>
+      <button class="button quiet" type="submit">浏览文件夹</button>
+    </div>
+  </form>
+  {% if shortcuts %}
+  <p class="hint">也可以从这些位置开始：</p>
+  <p class="shortcuts">
+    {% for label, href in shortcuts %}
+    <a href="{{ href }}">{{ label }}</a>
+    {% endfor %}
+  </p>
+  {% endif %}
+  {% if browse %}
+  <div class="panel">
+    {% if browse.error %}
+    <p class="banner">{{ browse.error }}</p>
+    {% endif %}
+    {% if browse.path %}
+    <p class="workspace">正在看 <code>{{ browse.path }}</code></p>
+    {% endif %}
+    {% if browse.parent_href %}
+    <p><a href="{{ browse.parent_href }}">上一级</a></p>
+    {% endif %}
+    {% if browse.entries %}
+    <ul class="browse-list">
+      {% for entry in browse.entries %}
+      <li><a href="{{ entry.href }}">{{ entry.name }}<span class="sub">{{ entry.hint }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% elif not browse.error %}
+    <p>这个文件夹里没有可显示的条目。</p>
+    {% endif %}
+    {% if browse.truncated %}
+    <p>只显示了前一部分。可以直接把路径填进视频栏。</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+<form class="form" method="post" action="/analyze" enctype="application/x-www-form-urlencoded" accept-charset="utf-8">
+  <input type="hidden" name="browse" value="{{ values.browse }}">
+  <section class="panel">
+    <h2>本机路径</h2>
+    <label class="field" for="video">视频路径
+      <input id="video" type="text" name="video" value="{{ values.video }}" autocomplete="off" spellcheck="false">
+      <span class="hint">任意标准转播文件都可以。留空不能启动，也不会从配置里偷偷取一个路径。</span>
+    </label>
+  </section>
+  <section class="panel">
+    <h2>分析窗口</h2>
+    <div class="form-grid">
+      <label class="field" for="start">起点（秒）
+        <input id="start" type="text" name="start" value="{{ values.start }}" inputmode="decimal" autocomplete="off" placeholder="留空则使用配置">
+        <span class="hint">留空不会被写成 0。默认配置是从视频开头开始。</span>
+      </label>
+      <label class="field" for="duration">时长（秒）
+        <input id="duration" type="text" name="duration" value="{{ values.duration }}" inputmode="decimal" autocomplete="off" placeholder="留空则分析到视频结束">
+        <span class="hint">留空表示按配置。默认一直到视频结束。不要填 0。</span>
+      </label>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>引擎参数</h2>
+    <p class="hint">这些字段对应 <code>football-ai run</code> 已有的选项。留空就不要覆盖配置，页面不会发明新的算法。</p>
+    <div class="form">
+      <label class="field" for="config">配置 YAML
+        <input id="config" type="text" name="config" value="{{ values.config }}" autocomplete="off" spellcheck="false" placeholder="留空则与命令行相同">
+        <span class="hint">留空时，当前目录有 configs/default.yaml 就用它，否则用内置默认值。</span>
+      </label>
+      <label class="field" for="output">输出工作区
+        <input id="output" type="text" name="output" value="{{ values.output }}" autocomplete="off" spellcheck="false" placeholder="留空则使用当前工作区">
+        <span class="hint">这一次运行会写到该文件夹下的运行编号目录。留空时，完成后比赛库能在当前工作区里发现 run_manifest.json。</span>
+      </label>
+      <div class="form-grid">
+        <label class="field" for="model">模型
+          <input id="model" type="text" name="model" value="{{ values.model }}" autocomplete="off" spellcheck="false" placeholder="留空则使用配置">
+        </label>
+        <label class="field" for="device">设备
+          <select id="device" name="device">
+            <option value="" {% if not values.device %}selected{% endif %}>沿用配置</option>
+            <option value="auto" {% if values.device == "auto" %}selected{% endif %}>auto</option>
+            <option value="cpu" {% if values.device == "cpu" %}selected{% endif %}>cpu</option>
+            <option value="cuda" {% if values.device == "cuda" %}selected{% endif %}>cuda</option>
+          </select>
+        </label>
+        <label class="field" for="frame_stride">抽帧间隔
+          <input id="frame_stride" type="text" name="frame_stride" value="{{ values.frame_stride }}" inputmode="numeric" autocomplete="off" placeholder="留空则使用配置">
+        </label>
+        <label class="field" for="max_frames">最大帧数
+          <input id="max_frames" type="text" name="max_frames" value="{{ values.max_frames }}" inputmode="numeric" autocomplete="off" placeholder="留空表示不限制">
+          <span class="hint">留空不会被写成 0。</span>
+        </label>
+      </div>
+      <label class="check" for="save_annotated">
+        <input id="save_annotated" type="checkbox" name="save_annotated" value="yes" {% if values.save_annotated %}checked{% endif %}>
+        <span>保存标注视频<span class="hint">勾选后才加上 --save-annotated。不勾选则沿用配置。</span></span>
+      </label>
+    </div>
+  </section>
+  <div class="actions">
+    <button class="button" type="submit">开始分析</button>
+  </div>
+</form>
+{% endblock %}

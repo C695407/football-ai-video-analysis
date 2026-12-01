@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="panel">
-  {% if missing_run %}
+  {% if detail %}
+  <h2>{{ title }}</h2>
+  <p>{{ detail }}</p>
+  {% elif missing_run %}
   <h2>没有这场运行</h2>
   <p>比赛库里没有这个目录。回到比赛库查看当前工作区里扫到的运行。</p>
   {% else %}

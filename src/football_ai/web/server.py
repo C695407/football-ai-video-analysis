@@ -1,11 +1,13 @@
 """Local workbench HTTP app.
 
 Starlette and Jinja2 are imported here, not from the analysis pipeline.
-The pages list finished runs. They do not start a job or rewrite artifacts.
+The match library lists finished runs and does not rewrite artifacts.
+The analysis page starts the existing CLI and does not accept a video upload.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
@@ -22,13 +24,29 @@ from football_ai.web.discovery import (
     video_fps_label,
     window_label,
 )
+from football_ai.web.workbench import (
+    MAX_FORM_BYTES,
+    BrowseView,
+    CliRunner,
+    FormValues,
+    WorkbenchStartError,
+    browse_shortcuts,
+    fields_from_urlencoded,
+    list_directory,
+    load_job,
+    parse_start_form,
+    prepare_launch,
+    started_view,
+    values_from_mapping,
+    write_job,
+)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 NAV: tuple[dict[str, object], ...] = (
     {"key": "home", "href": "/", "label": "首页", "later": False},
     {"key": "library", "href": "/library", "label": "比赛库", "later": False},
-    {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": True},
+    {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": False},
     {"key": "jobs", "href": "/jobs", "label": "任务", "later": True},
     {"key": "results", "href": "/results", "label": "比赛结果", "later": True},
     {"key": "quality", "href": "/quality", "label": "数据质量", "later": True},
@@ -37,11 +55,6 @@ NAV: tuple[dict[str, object], ...] = (
 )
 
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "analyze": {
-        "title": "分析工作台",
-        "eyebrow": "即将推出",
-        "lead": "选择一部转播视频，设置参数，然后启动这台电脑上已有的分析引擎。",
-    },
     "jobs": {
         "title": "任务",
         "eyebrow": "即将推出",
@@ -70,17 +83,25 @@ PLACEHOLDERS: dict[str, dict[str, str]] = {
 }
 
 
-def create_app(workspace: Path):
-    """Build the Starlette app for one workspace directory."""
+def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | None = None):
+    """Build the Starlette app for one workspace directory.
+
+    ``runner`` defaults to the real CLI process. Tests pass a stub that does
+    not open a video or a GPU. ``cwd`` is the directory the CLI child uses
+    when a config path is left blank.
+    """
 
     from starlette.applications import Starlette
     from starlette.exceptions import HTTPException
     from starlette.requests import Request
+    from starlette.responses import RedirectResponse
     from starlette.routing import Route
     from starlette.templating import Jinja2Templates
 
     templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
-    root = workspace.expanduser()
+    root = _absolute(workspace)
+    work_cwd = _absolute(Path.cwd() if cwd is None else cwd)
+    engine = CliRunner() if runner is None else runner
 
     def render(request: Request, name: str, active: str, status_code: int = 200, **context):
         context["active"] = active
@@ -131,6 +152,98 @@ def create_app(workspace: Path):
             run=run_view(run),
         )
 
+    def show_analyze(
+        request: Request,
+        values: FormValues,
+        errors: tuple[str, ...],
+        status_code: int = 200,
+    ):
+        browse: BrowseView | None = None
+        if values.browse.strip():
+            browse = list_directory(values.browse, cwd=work_cwd, values=values)
+            if browse.use_as_video and not values.video.strip():
+                values = replace(values, video=browse.use_as_video)
+                browse = list_directory(values.browse, cwd=work_cwd, values=values)
+        return render(
+            request,
+            "analyze.html",
+            "analyze",
+            status_code=status_code,
+            title="分析工作台",
+            eyebrow="本机",
+            workspace=str(root),
+            values=values,
+            errors=errors,
+            browse=browse,
+            shortcuts=browse_shortcuts(values),
+        )
+
+    async def analyze(request: Request):
+        if request.method == "GET":
+            return show_analyze(request, values_from_mapping(request.query_params), ())
+        posted = await _read_post(request)
+        if posted is None:
+            return show_analyze(
+                request,
+                FormValues(),
+                ("不能通过浏览器上传视频。请填写这台电脑上的文件路径。",),
+                status_code=400,
+            )
+        if posted == "too_big":
+            return show_analyze(
+                request,
+                FormValues(),
+                ("表单太大。请只填写路径和参数，不要把视频内容贴进来。",),
+                status_code=400,
+            )
+        spec, values, errors = parse_start_form(posted, workspace=root, cwd=work_cwd)
+        if spec is None:
+            return show_analyze(request, values, errors, status_code=400)
+        try:
+            launch = prepare_launch(spec, workspace=root, cwd=work_cwd)
+        except WorkbenchStartError as exc:
+            return show_analyze(request, values, (str(exc),), status_code=400)
+        try:
+            pid = engine.start(launch)
+        except WorkbenchStartError as exc:
+            _record_error(root, launch, str(exc))
+            return show_analyze(request, values, (str(exc),), status_code=400)
+        try:
+            write_job(root, launch, status="started", pid=pid, error=None)
+        except OSError as exc:
+            message = (
+                f"分析进程已启动（运行编号 {launch.run_id}，输出目录 {launch.output_dir}），"
+                f"但没能写下启动记录。（{exc}）"
+            )
+            return show_analyze(request, values, (message,), status_code=400)
+        location = "/analyze/started?id=" + quote(launch.run_id, safe="")
+        return RedirectResponse(location, status_code=303)
+
+    async def analyze_started(request: Request):
+        payload = load_job(root, request.query_params.get("id"))
+        if payload is None:
+            return render(
+                request,
+                "not_found.html",
+                "analyze",
+                status_code=404,
+                title="没有这次启动记录",
+                eyebrow="404",
+                missing_run=False,
+                detail="没有找到这次启动记录。回到分析工作台可以重新填写。",
+            )
+        job = started_view(payload)
+        title = "分析已启动" if job["started"] else "未能启动"
+        return render(
+            request,
+            "started.html",
+            "analyze",
+            title=title,
+            eyebrow="本机",
+            workspace=str(root),
+            job=job,
+        )
+
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
 
@@ -155,7 +268,8 @@ def create_app(workspace: Path):
         Route("/", homepage),
         Route("/library", library),
         Route("/library/view", run_detail),
-        Route("/analyze", placeholder("analyze")),
+        Route("/analyze", analyze, methods=["GET", "POST"]),
+        Route("/analyze/started", analyze_started),
         Route("/jobs", placeholder("jobs")),
         Route("/results", placeholder("results")),
         Route("/quality", placeholder("quality")),
@@ -164,7 +278,50 @@ def create_app(workspace: Path):
     ]
     app = Starlette(routes=routes, exception_handlers={404: not_found})
     app.state.workspace = root
+    app.state.runner = engine
+    app.state.cwd = work_cwd
     return app
+
+
+def _absolute(path: Path) -> Path:
+    candidate = path.expanduser()
+    try:
+        return candidate.resolve()
+    except OSError:
+        return candidate.absolute()
+
+
+async def _read_post(request) -> dict[str, str] | None | str:
+    """Return posted text fields, ``None`` for an upload, or ``too_big``.
+
+    A multipart body is refused before it is read, so a broadcast file is not
+    buffered into the workbench process.
+    """
+
+    content_type = request.headers.get("content-type", "")
+    media = content_type.split(";", 1)[0].strip().lower()
+    if media.startswith("multipart/") or media == "application/octet-stream":
+        return None
+    if media not in {"", "application/x-www-form-urlencoded"}:
+        return None
+    raw_length = request.headers.get("content-length", "").strip()
+    if raw_length.isdigit() and int(raw_length) > MAX_FORM_BYTES:
+        return "too_big"
+    body = await request.body()
+    if len(body) > MAX_FORM_BYTES:
+        return "too_big"
+    try:
+        text = body.decode("utf-8")
+    except UnicodeError:
+        return None
+    return fields_from_urlencoded(text)
+
+
+def _record_error(workspace: Path, launch, message: str) -> None:
+    try:
+        write_job(workspace, launch, status="error", pid=None, error=message)
+    except OSError:
+        return
 
 
 def serve_local_site(workspace: Path, host: str, port: int) -> None:

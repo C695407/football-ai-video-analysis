@@ -215,6 +215,49 @@ def test_run_cli_overrides_detection_settings(
     capsys.readouterr()
 
 
+def test_run_id_is_stored_and_must_be_one_directory_name(
+    monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    use_placeholder_stages(monkeypatch)
+    video = tmp_path / "broadcast.mp4"
+    video.write_bytes(b"fake-video")
+    install_ffprobe_json(monkeypatch, ffprobe_document())
+    output = tmp_path / "custom-dir"
+    with pytest.raises(SystemExit) as caught:
+        main(
+            [
+                "run",
+                "--video",
+                str(video),
+                "--output",
+                str(output),
+                "--run-id",
+                "batch-2026",
+            ]
+        )
+    assert caught.value.code == 0
+    manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["run_id"] == "batch-2026"
+    capsys.readouterr()
+
+    rejected = tmp_path / "rejected"
+    with pytest.raises(SystemExit) as caught:
+        main(
+            [
+                "run",
+                "--video",
+                str(video),
+                "--output",
+                str(rejected),
+                "--run-id",
+                "a/b",
+            ]
+        )
+    assert caught.value.code == 1
+    assert "run_id" in capsys.readouterr().err
+    assert not rejected.exists()
+
+
 def test_run_refuses_to_reuse_a_directory(monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     use_placeholder_stages(monkeypatch)
     video = tmp_path / "broadcast.mp4"

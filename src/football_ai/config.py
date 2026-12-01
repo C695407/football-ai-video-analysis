@@ -45,6 +45,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "calibration",
         "metrics",
         "report",
+        "quality",
     }
 )
 _INPUT_KEYS = frozenset({"video_path", "start_sec", "duration_sec"})
@@ -143,6 +144,7 @@ _METRICS_KEYS = frozenset(
     }
 )
 _REPORT_KEYS = frozenset({"min_speed_samples"})
+_QUALITY_KEYS = frozenset({"short_visible_track_sec"})
 
 
 @dataclass(frozen=True)
@@ -322,6 +324,20 @@ class ReportConfig:
 
 
 @dataclass(frozen=True)
+class QualityConfig:
+    """Thresholds that belong only to the per-match quality report.
+
+    ``short_visible_track_sec`` flags a player who already has meter
+    coordinates but was visible for less than this many seconds. ``None``
+    leaves that warning off. It is not ``metrics.sprint_min_duration_sec`` and
+    not ``report.min_speed_samples``. Players with no calibrated frames stay
+    in the no-coordinate count instead.
+    """
+
+    short_visible_track_sec: float | None = None
+
+
+@dataclass(frozen=True)
 class StageToggles:
     """Which later-phase stages a run should attempt."""
 
@@ -331,6 +347,7 @@ class StageToggles:
     calibrate: bool = True
     metrics: bool = True
     report: bool = True
+    quality: bool = True
 
     def is_enabled(self, name: str) -> bool:
         if name not in STAGE_NAMES:
@@ -352,6 +369,7 @@ class RunConfig:
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     metrics: MetricsConfig = field(default_factory=MetricsConfig)
     report: ReportConfig = field(default_factory=ReportConfig)
+    quality: QualityConfig = field(default_factory=QualityConfig)
 
 
 def default_config() -> RunConfig:
@@ -411,6 +429,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     calibration_data = _section(data, "calibration", _CALIBRATION_KEYS)
     metrics_data = _section(data, "metrics", _METRICS_KEYS)
     report_data = _section(data, "report", _REPORT_KEYS)
+    quality_data = _section(data, "quality", _QUALITY_KEYS)
 
     input_config = base.input
     if "video_path" in input_data:
@@ -458,6 +477,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     calibration_config = _calibration_from_section(base.calibration, calibration_data)
     metrics_config = _metrics_from_section(base.metrics, metrics_data)
     report_config = _report_from_section(base.report, report_data)
+    quality_config = _quality_from_section(base.quality, quality_data)
     return RunConfig(
         input=input_config,
         output=output_config,
@@ -469,6 +489,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
         calibration=calibration_config,
         metrics=metrics_config,
         report=report_config,
+        quality=quality_config,
     )
 
 
@@ -586,6 +607,7 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
     _validate_calibration(config.calibration)
     _validate_metrics(config.metrics)
     _validate_report(config.report)
+    _validate_quality(config.quality)
 
 
 def resolve_config_path(explicit: str | None, *, cwd: Path | None = None) -> Path | None:
@@ -1187,6 +1209,25 @@ def _report_from_section(base: ReportConfig, data: dict[str, object]) -> ReportC
             min_speed_samples=_as_positive_int(data["min_speed_samples"], "report.min_speed_samples"),
         )
     return config
+
+
+def _quality_from_section(base: QualityConfig, data: dict[str, object]) -> QualityConfig:
+    config = base
+    if "short_visible_track_sec" in data:
+        config = replace(
+            config,
+            short_visible_track_sec=_as_optional_float(
+                data["short_visible_track_sec"],
+                "quality.short_visible_track_sec",
+            ),
+        )
+    return config
+
+
+def _validate_quality(quality: QualityConfig) -> None:
+    if quality.short_visible_track_sec is None:
+        return
+    _as_positive_float(quality.short_visible_track_sec, "quality.short_visible_track_sec")
 
 
 def _validate_report(report: ReportConfig) -> None:

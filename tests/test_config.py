@@ -82,12 +82,14 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.metrics.sprint_min_duration_sec == 1.0
     assert config.metrics.save_annotated_video is False
     assert config.report.min_speed_samples == 4
+    assert config.quality.short_visible_track_sec is None
     assert config.stages.detect is True
     assert config.stages.track is True
     assert config.stages.jersey_ocr is True
     assert config.stages.calibrate is True
     assert config.stages.metrics is True
     assert config.stages.report is True
+    assert config.stages.quality is True
 
 
 def test_default_yaml_matches_builtin_defaults():
@@ -128,6 +130,7 @@ stages:
     assert loaded.stages.detect is False
     assert loaded.stages.track is True
     assert loaded.stages.report is True
+    assert loaded.stages.quality is True
     assert loaded.detection.model == "yolo11s.pt"
     assert loaded.detection.class_map["sports ball"] == "ball"
     assert loaded.tracking.track_buffer == 30

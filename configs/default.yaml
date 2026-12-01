@@ -137,6 +137,13 @@ report:
   # The stored speed is not rewritten. This is not a match-specific limit.
   min_speed_samples: 4
 
+quality:
+  # Optional visible-duration warning for a player who already has meter
+  # coordinates. Null disables it. This is not metrics.sprint_min_duration_sec
+  # and not report.min_speed_samples. Players with no calibrated frames are
+  # reported as no coordinates, not as short tracks.
+  short_visible_track_sec: null
+
 stages:
   detect: true
   track: true
@@ -144,3 +151,4 @@ stages:
   calibrate: true
   metrics: true
   report: true
+  quality: true

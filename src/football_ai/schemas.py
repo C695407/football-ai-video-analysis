@@ -20,6 +20,7 @@ STAGE_NAMES: tuple[str, ...] = (
     "calibrate",
     "metrics",
     "report",
+    "quality",
 )
 
 STATUS_SUCCEEDED = "succeeded"
@@ -39,6 +40,7 @@ STAGE_STATUSES: frozenset[str] = frozenset(
 )
 
 SCHEMA_VERSION = 1
+QUALITY_SCHEMA_VERSION = 1
 DISTANCE_UNIT = "m"
 SPEED_UNIT = "m/s"
 

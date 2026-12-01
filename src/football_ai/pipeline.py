@@ -5,8 +5,9 @@ reads those detections and writes ``tracks.jsonl``. The jersey OCR stage reads
 tracks, votes shirt numbers, and writes ``identities.json``. Calibration
 projects foot points into meters. Metrics writes distance, speed, sprints, and
 pitch-plane heatmaps. The report reads those artifacts and writes
-``report.json`` and ``report.html``. Disabled stages are ``skipped``. An
-unexpected exception is ``failed`` and stops later stages.
+``report.json`` and ``report.html``. The quality stage reads the finished run
+and writes ``quality_report.json`` and ``quality_report.html``. Disabled stages
+are ``skipped``. An unexpected exception is ``failed`` and stops later stages.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
@@ -90,6 +91,7 @@ class RunContext:
     paths: RunPaths
     window: AnalysisWindow
     run_id: str
+    completed_stages: list[StageStatusRecord] = field(default_factory=list)
 
 
 _PHASE_NOTES: dict[str, str] = {
@@ -99,6 +101,7 @@ _PHASE_NOTES: dict[str, str] = {
     "calibrate": "Pitch calibration is not implemented in this phase.",
     "metrics": "Meter-based running metrics are not implemented in this phase.",
     "report": "The match report is not implemented in this phase.",
+    "quality": "The per-match data quality report is not implemented in this phase.",
 }
 
 
@@ -119,20 +122,22 @@ class PlaceholderStage:
 
 
 def default_stages() -> list[Stage]:
-    """Return the six contract stages in manifest order.
+    """Return the contract stages in manifest order.
 
     ``detect`` is the player and ball detector. ``track`` associates those
     boxes within a shot and links appearance across shot cuts. ``jersey_ocr``
     reads shirt numbers and writes canonical player identities. ``calibrate``
     maps a shot onto the pitch in meters. ``metrics`` writes distance, speed,
     sprints, and pitch-plane heatmaps. ``report`` writes the match JSON and
-    the local HTML dashboard from those artifacts.
+    the local HTML dashboard from those artifacts. ``quality`` reads that
+    finished run and writes the per-match data-quality JSON and HTML.
     """
 
     from football_ai.calibration.stage import CalibrateStage
     from football_ai.detection.stage import DetectStage
     from football_ai.jersey.stage import JerseyOCRStage
     from football_ai.metrics.stage import MetricsStage
+    from football_ai.quality.stage import QualityStage
     from football_ai.report.stage import ReportStage
     from football_ai.tracking.stage import TrackStage
 
@@ -150,6 +155,8 @@ def default_stages() -> list[Stage]:
             stages.append(MetricsStage())
         elif name == "report":
             stages.append(ReportStage())
+        elif name == "quality":
+            stages.append(QualityStage())
         else:
             stages.append(PlaceholderStage(name))
     return stages
@@ -172,10 +179,17 @@ class Pipeline:
         now = clock or utcnow
         records: list[StageStatusRecord] = []
         failed_name: str | None = None
+
+        def remember(record: StageStatusRecord) -> None:
+            records.append(record)
+            completed = getattr(context, "completed_stages", None)
+            if isinstance(completed, list):
+                completed.append(record)
+
         for stage in self.stages:
             enabled = stage.is_enabled(context.config)
             if failed_name is not None:
-                records.append(
+                remember(
                     StageStatusRecord(
                         name=stage.name,
                         enabled=enabled,
@@ -189,7 +203,7 @@ class Pipeline:
                 continue
             if not enabled:
                 stamp = format_timestamp(now())
-                records.append(
+                remember(
                     StageStatusRecord(
                         name=stage.name,
                         enabled=False,
@@ -207,7 +221,7 @@ class Pipeline:
                 outcome = stage.run(context)
             except Exception as exc:  # noqa: BLE001 - recorded, then the run stops
                 message = str(exc).strip() or exc.__class__.__name__
-                records.append(
+                remember(
                     StageStatusRecord(
                         name=stage.name,
                         enabled=True,
@@ -221,7 +235,7 @@ class Pipeline:
                 failed_name = stage.name
                 continue
             if not isinstance(outcome, StageOutcome):
-                records.append(
+                remember(
                     StageStatusRecord(
                         name=stage.name,
                         enabled=True,
@@ -239,7 +253,7 @@ class Pipeline:
             if outcome.metrics is not None:
                 metrics = dict(outcome.metrics)
                 metrics["elapsed_sec"] = elapsed
-            records.append(
+            remember(
                 StageStatusRecord(
                     name=stage.name,
                     enabled=True,

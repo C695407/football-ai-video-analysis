@@ -47,7 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
             "football-ai quality rebuilds the quality files from a finished run directory. "
             "football-ai export-tracks writes the three standard tracking files from a finished run directory. "
             "football-ai web serves the local workbench on this computer. "
-            "The site reads a workspace of finished runs and does not start analysis."
+            "The analysis page can start football-ai run against a local video path. "
+            "The match library only reads finished run directories."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +91,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--output",
         default=None,
         help="Run directory to create. Defaults to <output.directory>/<run_id>, usually outputs/<run_id>.",
+    )
+    run.add_argument(
+        "--run-id",
+        default=None,
+        help=(
+            "Manifest run id. Omit it to generate one. "
+            "The workbench passes the output directory name so the library shows the same id."
+        ),
     )
     run.add_argument(
         "--start",
@@ -279,7 +288,7 @@ def command_run(args: argparse.Namespace) -> int:
     )
     validate_config(config, require_video=True)
     run_dir = Path(args.output) if args.output else None
-    manifest = execute_run(config, run_dir=run_dir, config_path=config_path)
+    manifest = execute_run(config, run_dir=run_dir, config_path=config_path, run_id=args.run_id)
     print(format_run_summary(manifest))
     return 0
 
@@ -326,7 +335,7 @@ def command_export_tracks(args: argparse.Namespace) -> int:
 
 
 def command_web(args: argparse.Namespace) -> int:
-    """Serve the local workbench. Analysis is not started from this command."""
+    """Serve the local workbench. The analysis page starts football-ai run."""
 
     try:
         from football_ai.web import load_server
@@ -364,6 +373,7 @@ def command_web(args: argparse.Namespace) -> int:
     print(f"url: {format_listen_url(host, port)}")
     print("note: the browser is only the UI. Analysis still runs on this computer.")
     print("note: the match library reads run directories under the workspace. It does not start a run.")
+    print("note: /analyze starts football-ai run on this computer and does not upload the video.")
     if not host_is_loopback(host):
         print("note: the default bind is 127.0.0.1. This host was set explicitly.")
     server.serve_local_site(workspace, host, port)

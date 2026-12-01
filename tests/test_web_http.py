@@ -168,7 +168,6 @@ def test_browsing_does_not_rewrite_run_files(tmp_path: Path):
 
 def test_later_sections_are_placeholders(tmp_path: Path):
     expected = {
-        "/analyze": "选择一部转播视频",
         "/jobs": "查看分析进度",
         "/results": "球场轨迹",
         "/quality": "质量报告",

@@ -2,6 +2,8 @@
 
 Importing this package does not import Starlette. The server module loads
 only when ``football-ai web`` starts, or when a test builds the app.
+The analysis page starts the existing CLI. The match library only reads
+finished runs.
 """
 
 from __future__ import annotations

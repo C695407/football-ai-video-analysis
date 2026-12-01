@@ -168,6 +168,14 @@ def test_null_sampling_rate_stays_unknown(tmp_path: Path):
     assert export_label(run.artifacts) == "部分文件已有"
 
 
+def _symlink_privilege_denied(exc: OSError) -> bool:
+    """Windows refuses directory symlinks without the privilege (WinError 1314)."""
+
+    if getattr(exc, "winerror", None) == 1314:
+        return True
+    return "WinError 1314" in str(exc)
+
+
 def test_scan_depth_symlink_and_hidden_directories(tmp_path: Path):
     deep = tmp_path / "a" / "b" / "c"
     _write(deep / "run_manifest.json", {"run_id": "deep"})
@@ -178,11 +186,22 @@ def test_scan_depth_symlink_and_hidden_directories(tmp_path: Path):
     outside = tmp_path.parent / f"outside-{tmp_path.name}"
     outside.mkdir()
     _write(outside / "run_manifest.json", {"run_id": "outside"})
-    (tmp_path / "linked").symlink_to(outside, target_is_directory=True)
+    link = tmp_path / "linked"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if not _symlink_privilege_denied(exc):
+            raise
+        link = None
     (tmp_path / "notes.txt").write_text("not a run", encoding="utf-8")
 
     found = {run.run_id for run in discover_runs(tmp_path).runs}
+    assert "too-deep" not in found
+    assert "hidden" not in found
+    assert "outside" not in found
     assert found == {"deep"}
+    if link is not None:
+        assert link.is_symlink()
 
 
 def test_workspace_that_is_itself_a_run_does_not_list_children(tmp_path: Path):

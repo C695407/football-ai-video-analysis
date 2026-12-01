@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · 本机工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #101611;
+      --ink-2: #1a241c;
+      --line: #243028;
+      --muted: #8ea394;
+      --paper: #f4f6f2;
+      --card: #ffffff;
+      --text: #142016;
+      --soft: #5d6b60;
+      --green: #3dce55;
+      --green-deep: #14661c;
+      --green-wash: #e7f8e8;
+      --gold: #d4b483;
+      --gold-ink: #6e5220;
+      --gold-wash: #f8f1df;
+      --stroke: #e3e6df;
+      --shadow: 0 1px 2px rgba(16, 22, 17, 0.04);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background: var(--paper);
+      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+    }
+    a { color: inherit; }
+    .shell { display: flex; min-height: 100vh; }
+    .side {
+      width: 232px;
+      flex: none;
+      background: var(--ink);
+      color: #e8f6ea;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 14px 16px;
+    }
+    .brand { display: flex; gap: 10px; align-items: center; padding: 0 8px 18px; }
+    .brand strong { display: block; font-size: 15px; letter-spacing: 0.01em; }
+    .brand small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .mark {
+      width: 28px; height: 28px; border-radius: 7px; background: var(--green);
+      position: relative; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.18); flex: none;
+    }
+    .mark::before {
+      content: ""; position: absolute; left: 4px; right: 4px; top: 13px; height: 2px;
+      background: rgba(0, 0, 0, 0.45);
+    }
+    .mark::after {
+      content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%;
+      border: 2px solid rgba(0, 0, 0, 0.55); left: 8px; top: 8px;
+    }
+    .side nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav-label {
+      margin: 14px 10px 4px; color: var(--muted); font-size: 11px;
+      font-weight: 700; letter-spacing: 0.08em;
+    }
+    .side a {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      text-decoration: none; color: #d7e6da; border-radius: 8px; padding: 9px 10px;
+      font-size: 14px;
+    }
+    .side a:hover { background: rgba(255, 255, 255, 0.04); }
+    .side a[aria-current="page"] {
+      background: rgba(61, 206, 85, 0.16); color: #fff;
+      box-shadow: inset 2px 0 0 var(--green);
+    }
+    .side a.later { color: var(--muted); }
+    .side-note { margin-top: auto; color: var(--muted); font-size: 12px; padding: 16px 8px 0; line-height: 1.5; }
+    .main { flex: 1; min-width: 0; }
+    .top {
+      display: flex; justify-content: space-between; gap: 16px; align-items: flex-end;
+      padding: 22px 28px 0;
+    }
+    .eyebrow { margin: 0 0 4px; color: var(--green-deep); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+    h1 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
+    .content { padding: 18px 28px 40px; }
+    .lede { margin: 0 0 18px; max-width: 42rem; color: var(--soft); line-height: 1.6; }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 18px; }
+    .card, .panel, .table-wrap {
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 12px; box-shadow: var(--shadow);
+    }
+    .card { padding: 14px 16px; }
+    .card span { display: block; color: var(--soft); font-size: 13px; }
+    .stat { margin: 8px 0 0; font-size: 28px; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+    .actions { display: flex; gap: 10px; align-items: center; margin: 0 0 18px; }
+    .button {
+      display: inline-block; background: var(--green); color: #10210f; text-decoration: none;
+      font-weight: 700; border-radius: 8px; padding: 10px 14px;
+    }
+    .button.quiet { background: transparent; color: var(--text); border: 1px solid var(--stroke); }
+    .panel { padding: 16px 18px; margin: 0 0 16px; }
+    .panel h2 { margin: 0 0 8px; font-size: 16px; }
+    .panel p, .panel li { line-height: 1.6; color: var(--soft); }
+    .workspace { margin: 0 0 14px; color: var(--soft); font-size: 13px; }
+    code {
+      font-family: "Cascadia Mono", "Sarasa Mono SC", Consolas, monospace;
+      background: #eef1ea; border-radius: 6px; padding: 2px 6px; color: var(--text);
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--stroke); vertical-align: top; }
+    th { color: var(--soft); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: #f5fbf5; }
+    .name { font-weight: 700; text-decoration: none; }
+    .name:hover { text-decoration: underline; }
+    .sub { display: block; margin-top: 3px; color: var(--soft); font-size: 12px; font-weight: 400; }
+    .pill {
+      display: inline-block; border-radius: 999px; padding: 3px 8px; font-size: 12px; font-weight: 700;
+      background: #eef0ec; color: #526056;
+    }
+    .pill.ok { background: var(--green-wash); color: var(--green-deep); }
+    .pill.part { background: var(--gold-wash); color: var(--gold-ink); }
+    .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+    .fact span { display: block; color: var(--soft); font-size: 12px; margin-bottom: 6px; }
+    .fact strong { font-weight: 650; line-height: 1.45; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .banner {
+      border: 1px solid var(--gold); background: var(--gold-wash); color: var(--gold-ink);
+      border-radius: 10px; padding: 12px 14px; margin: 0 0 16px;
+    }
+    .soon {
+      display: inline-block; background: var(--gold); color: var(--gold-ink);
+      font-weight: 800; border-radius: 999px; padding: 4px 10px; margin-bottom: 10px;
+    }
+    .empty { text-align: center; padding: 28px 18px 32px; }
+    .pitch {
+      width: 220px; height: 136px; margin: 0 auto 16px; border: 2px solid #8fbf8c;
+      border-radius: 6px; position: relative;
+      background:
+        linear-gradient(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.55)) center / 2px 100% no-repeat,
+        linear-gradient(#d7efd4, #c5e4c2);
+    }
+    .pitch span {
+      position: absolute; width: 36px; height: 36px; border: 2px solid rgba(255, 255, 255, 0.8);
+      border-radius: 50%; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    }
+    .empty h2 { margin: 0 0 8px; }
+    .recent { list-style: none; margin: 0; padding: 0; }
+    .recent a {
+      display: flex; justify-content: space-between; gap: 12px; align-items: center;
+      text-decoration: none; padding: 10px 0; border-top: 1px solid var(--stroke);
+    }
+    .recent li:first-child a { border-top: 0; padding-top: 0; }
+    .recent strong { display: block; }
+    .recent em { font-style: normal; }
+    @media (max-width: 900px) {
+      .shell { display: block; }
+      .side { width: auto; }
+      .side nav { flex-direction: row; flex-wrap: wrap; }
+      .side-note { margin-top: 12px; }
+      .stats, .facts, .split { grid-template-columns: 1fr; }
+      .top, .content { padding-left: 16px; padding-right: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="side">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <div>
+          <strong>本机工作台</strong>
+          <small>足球分析</small>
+        </div>
+      </div>
+      <nav>
+        {% for item in nav if not item.later %}
+        <a href="{{ item.href }}" {% if item.key == active %}aria-current="page"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+        <p class="nav-label">即将推出</p>
+        {% for item in nav if item.later %}
+        <a class="later" href="{{ item.href }}" {% if item.key == active %}aria-current="page"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+      </nav>
+      <p class="side-note">分析在这台电脑上运行。浏览器只是界面。</p>
+    </aside>
+    <div class="main">
+      <header class="top">
+        <div>
+          <p class="eyebrow">{{ eyebrow }}</p>
+          <h1>{{ title }}</h1>
+        </div>
+      </header>
+      <div class="content">
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+  </div>
+</body>
+</html>

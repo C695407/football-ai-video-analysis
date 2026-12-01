@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">这是给这台电脑用的比赛工作台。视频和计算结果都留在本机，页面不会上传比赛，也没有账号。检测、追踪和报告仍由已有的分析引擎完成。</p>
+<p class="workspace">当前工作区 <code>{{ workspace }}</code></p>
+<section class="stats">
+  <article class="card"><span>运行</span><p class="stat" data-stat="runs">{% if summary.runs is none %}—{% else %}{{ summary.runs }}{% endif %}</p></article>
+  <article class="card"><span>已有质量报告</span><p class="stat" data-stat="quality">{% if summary.quality is none %}—{% else %}{{ summary.quality }}{% endif %}</p></article>
+  <article class="card"><span>已有标准轨迹</span><p class="stat" data-stat="export">{% if summary.export is none %}—{% else %}{{ summary.export }}{% endif %}</p></article>
+</section>
+<div class="actions">
+  <a class="button" href="/library">打开比赛库</a>
+</div>
+{% if problem == "missing" %}
+<section class="panel">
+  <h2>工作区目录不存在</h2>
+  <p>请先建好这个文件夹，或用 <code>--workspace</code> 换成已经放了运行目录的路径。数字留空，因为目录还没被扫到。</p>
+</section>
+{% elif problem == "not_directory" %}
+<section class="panel">
+  <h2>工作区必须是文件夹</h2>
+  <p>当前路径是一个文件。把 <code>--workspace</code> 指到运行目录的父文件夹。</p>
+</section>
+{% elif recent %}
+<section class="panel">
+  <h2>最近的运行</h2>
+  <ul class="recent">
+    {% for run in recent %}
+    <li>
+      <a href="{{ run.href }}">
+        <span><strong>{{ run.run_id }}</strong><span class="sub">{{ run.video_filename }}</span></span>
+        <em class="pill {{ run.quality_kind }}">质量 {{ run.quality }}</em>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if hidden_runs %}
+  <p>还有 {{ hidden_runs }} 场在比赛库里。</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="panel">
+  <h2>比赛库还是空的</h2>
+  <p>工作区里还没有 <code>run_manifest.json</code>。分析不会从这里开始。打开比赛库可以看见空状态说明。</p>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>这一版做什么</h2>
+  <ul>
+    <li>首页和比赛库只读取工作区里已经写好的运行目录。</li>
+    <li>分析工作台、任务、比赛结果、数据质量、数据导出和俱乐部都标着即将推出，页面不会假装已经能分析或下载。</li>
+    <li>命令行仍然可用：<code>football-ai run</code>、<code>football-ai quality</code>、<code>football-ai export-tracks</code>。</li>
+  </ul>
+</section>
+{% endblock %}

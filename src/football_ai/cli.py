@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,7 +16,13 @@ from football_ai.config import (
     resolve_config_path,
     validate_config,
 )
-from football_ai.errors import ConfigError, ExportError, FootballAIError, QualityError
+from football_ai.errors import (
+    ConfigError,
+    ExportError,
+    FootballAIError,
+    MissingWebDependencyError,
+    QualityError,
+)
 from football_ai.export.stage import build_standard_tracks, write_standard_tracks
 from football_ai.io import read_json
 from football_ai.pipeline import execute_run
@@ -38,7 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
             "The export stage writes standard_tracks.jsonl, standard_tracks_meta.json, "
             "and standard_tracks.csv from the analysis frames already stored. "
             "football-ai quality rebuilds the quality files from a finished run directory. "
-            "football-ai export-tracks writes the three standard tracking files from a finished run directory."
+            "football-ai export-tracks writes the three standard tracking files from a finished run directory. "
+            "football-ai web serves the local workbench on this computer. "
+            "The site reads a workspace of finished runs and does not start analysis."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -183,6 +192,40 @@ def build_parser() -> argparse.ArgumentParser:
             "The video filename is not used as a match name."
         ),
     )
+
+    web = subparsers.add_parser(
+        "web",
+        help="Serve the local match workbench on this computer.",
+    )
+    web.add_argument(
+        "--workspace",
+        default=None,
+        help=(
+            "Directory of finished run folders. Each run contains run_manifest.json. "
+            "Overrides FOOTBALL_AI_WORKSPACE. When both are omitted, output.directory "
+            "from the config is used, otherwise <cwd>/outputs. "
+            "Do not rely on a path baked into the repository."
+        ),
+    )
+    web.add_argument(
+        "--config",
+        default=None,
+        help=(
+            "YAML config used only for output.directory when --workspace and "
+            "FOOTBALL_AI_WORKSPACE are both omitted."
+        ),
+    )
+    web.add_argument(
+        "--host",
+        default=None,
+        help="Bind address. Default 127.0.0.1. Overrides FOOTBALL_AI_WEB_HOST.",
+    )
+    web.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="TCP port. Default 8765. Overrides FOOTBALL_AI_WEB_PORT.",
+    )
     return parser
 
 
@@ -200,6 +243,8 @@ def main(argv: list[str] | None = None) -> None:
             code = command_quality(args)
         elif args.command == "export-tracks":
             code = command_export_tracks(args)
+        elif args.command == "web":
+            code = command_web(args)
         else:
             parser.error(f"Unknown command {args.command!r}.")
             return
@@ -277,6 +322,51 @@ def command_export_tracks(args: argparse.Namespace) -> int:
     )
     jsonl_path, meta_path, csv_path = write_standard_tracks(run_dir, frames, metadata)
     print(format_export_summary(metadata, jsonl_path, meta_path, csv_path))
+    return 0
+
+
+def command_web(args: argparse.Namespace) -> int:
+    """Serve the local workbench. Analysis is not started from this command."""
+
+    try:
+        from football_ai.web import load_server
+
+        server = load_server()
+    except ImportError as exc:
+        raise MissingWebDependencyError() from exc
+    from football_ai.web.settings import (
+        ENV_WORKSPACE,
+        format_listen_url,
+        host_is_loopback,
+        resolve_bind,
+        resolve_workspace_path,
+        workspace_from_config,
+    )
+
+    cwd = Path.cwd()
+    env = os.environ
+    host, port = resolve_bind(host=args.host, port=args.port, env=env)
+    env_workspace = env.get(ENV_WORKSPACE, "")
+    has_explicit_workspace = isinstance(args.workspace, str) and bool(args.workspace.strip())
+    has_env_workspace = isinstance(env_workspace, str) and bool(env_workspace.strip())
+    config_directory = None
+    if not has_explicit_workspace and not has_env_workspace:
+        config_path = resolve_config_path(args.config, cwd=cwd)
+        if config_path is not None:
+            config_directory = workspace_from_config(config_path, cwd)
+    workspace = resolve_workspace_path(
+        workspace=args.workspace,
+        config_directory=config_directory,
+        env=env,
+        cwd=cwd,
+    )
+    print(f"workspace: {workspace}")
+    print(f"url: {format_listen_url(host, port)}")
+    print("note: the browser is only the UI. Analysis still runs on this computer.")
+    print("note: the match library reads run directories under the workspace. It does not start a run.")
+    if not host_is_loopback(host):
+        print("note: the default bind is 127.0.0.1. This host was set explicitly.")
+    server.serve_local_site(workspace, host, port)
     return 0
 
 

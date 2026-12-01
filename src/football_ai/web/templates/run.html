@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">{{ run.video_filename }}</p>
+<p class="workspace">目录 <code>{{ run.relative_path }}</code> · 工作区 <code>{{ workspace }}</code></p>
+{% if not run.manifest_readable %}
+<p class="banner">run_manifest.json 无法读取。能确认的只有磁盘上的文件，其余字段留空。</p>
+{% endif %}
+<section class="facts">
+  <article class="card fact"><span>分析窗口</span><strong>{{ run.window }}</strong></article>
+  <article class="card fact"><span>创建时间</span><strong>{{ run.created_at }}</strong></article>
+  <article class="card fact"><span>采样</span><strong>{{ run.sampling }}</strong></article>
+  <article class="card fact"><span>视频帧率（容器，不是分析采样率）</span><strong>{{ run.video_fps }}</strong></article>
+</section>
+<div class="actions">
+  <span class="pill {{ run.quality_kind }}">质量报告 {{ run.quality }}</span>
+  <span class="pill {{ run.export_kind }}">标准轨迹 {{ run.export }}</span>
+</div>
+<div class="split">
+  <section class="panel">
+    <h2>阶段</h2>
+    {% if run.stages %}
+    <table>
+      <thead><tr><th>阶段</th><th>状态</th></tr></thead>
+      <tbody>
+        {% for stage in run.stages %}
+        <tr><td>{{ stage.name }}</td><td>{{ stage.status }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>清单里没有可读的阶段记录。</p>
+    {% endif %}
+  </section>
+  <section class="panel">
+    <h2>目录里的文件</h2>
+    <table>
+      <tbody>
+        {% for item in run.checklist %}
+        <tr><td>{{ item.name }}</td><td><span class="pill {{ item.kind }}">{{ item.present }}</span></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p>标注视频：{% if run.annotated %}{{ run.annotated|join("、") }}{% else %}未生成{% endif %}</p>
+    <p>版本 {{ run.version }}。文件名来自清单里的 video_path，页面不显示完整路径。</p>
+  </section>
+</div>
+<section class="panel">
+  <span class="soon">即将推出</span>
+  <h2>结果、质量和导出还不能在这里打开</h2>
+  <p>比赛结果、数据质量和数据导出还没有接到这个网站。文件如果已经在运行目录里，仍只留在磁盘上。这里不能播放标注视频，也不能下载 JSONL 或 CSV。</p>
+</section>
+{% endblock %}

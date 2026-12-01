@@ -14,6 +14,10 @@
 | PyTorch（`torch`） | BSD-3-Clause | 可选依赖 `ml`，供 Ultralytics 推理以及 CUDA / CPU 选择。基础安装不依赖 | 不把 CUDA 运行库或轮子打进仓库。RTX 5060 需要用户自行安装与驱动匹配的 CUDA 版 torch；没有 CUDA 时检测自动改走 CPU |
 | OpenCV（`opencv-python-headless`） | Apache-2.0（OpenCV 主体）/ MIT 或 BSD（wheel 内部分第三方组件） | 可选依赖 `ml`。用 `cv2.VideoCapture` 读帧，在安装了 OpenCV 时用 `findHomography` / `HoughLinesP` 拟合球场，并在需要时写出检测、追踪、标定或俯视预览。无 GUI | 不引入带 GUI 的 `opencv-python`。未拷贝 OpenCV 源码。没有 OpenCV 时，单应矩阵走 NumPy 的直接线性变换，直线检测走 NumPy 累加器。Windows 上的非 ASCII 路径由本仓库自己的打开逻辑处理。追踪和标定在没有 OpenCV 时仍可根据已有的 JSONL 或合成帧完成 |
 | NumPy | BSD-3-Clause | 基础依赖。镜头内运动状态、HSV 直方图、两队颜色聚类、躯干裁剪的清晰度、归一化直接线性变换、Savitzky–Golay 平滑和热力图网格 | 不引入 SciPy、lap、filterpy，也不下载 Re-ID 或关键点权重。平滑和热力图是本仓库自己的 NumPy 实现 |
+| [Starlette](https://github.com/encode/starlette) | BSD-3-Clause | 可选依赖 `web`。本机工作台的 HTTP 路由 | 不进入基础安装，也不进入 `ml` / `all`。不携带 PyTorch。页面模板是本仓库自己的 |
+| [Jinja2](https://github.com/pallets/jinja) | BSD-3-Clause | 可选依赖 `web`。渲染本机页面。传递依赖 MarkupSafe 同样是 BSD-3-Clause | 不从网络加载字体或脚本 |
+| [Uvicorn](https://github.com/encode/uvicorn) | BSD-3-Clause | 可选依赖 `web`。只在 `football-ai web` 里监听本机端口。传递依赖 click 为 BSD-3-Clause，h11 为 MIT，anyio 为 MIT | 默认绑定 127.0.0.1。不把网站做成对外服务 |
+| [HTTPX2](https://github.com/pydantic/httpx2) | BSD-3-Clause | 只在 `dev` 额外依赖里，给 Starlette 1.x 的 TestClient 做测试。传递依赖 httpcore2 为 BSD-3-Clause，truststore 为 MIT | 运行网站不需要它。个人、公开或商业使用都不必为此更换网站栈 |
 | [RapidOCR](https://github.com/RapidAI/RapidOCR)（`rapidocr-onnxruntime`） | Apache-2.0 | 阶段 4 球衣号码的可选后端，额外依赖 `[project.optional-dependencies] ocr`。基础安装和单元测试不导入它 | 未拷贝其源码，只在 `RapidOCRBackend` 第一次读号码时调用库 API。ONNX 模型由该库在首次使用时下载到本机缓存，不入库，测试也不下载。个人与商用都要遵守 Apache-2.0 的署名要求 |
 | [PARSeq](https://github.com/baudm/parseq) | Apache-2.0 | **未引入**。`JerseyOCRBackend` 是以后接入 PARSeq 或其他识别器的位置 | 不拷贝其源码，不提交权重。接入时再单独核实权重与训练数据许可 |
 | [mkoshkina/jersey-number-pipeline](https://github.com/mkoshkina/jersey-number-pipeline) | CC BY-NC 3.0 | **不拷贝、不作为依赖**。仅保留为个人非商用时可以另写适配器的参考 | **不可用于商业用途**。阶段 4 的号码识别是本仓库自己的裁剪、RapidOCR 解析和多帧投票，没有使用该仓库的代码或权重。有来源称相关号码识别准确率为 93.04%，该数字**未经本项目核实**，不得当作已验收指标 |
@@ -36,6 +40,8 @@
 阶段 6 的比赛报告同样是本仓库自己的实现：读取已有的米制汇总、标定计数和热力图路径，写成 `report.json` 与一份可在本地打开的 `report.html`。可以参考其他足球分析项目「先给出汇总再给人读」的思路，但没有复制它们的报告模板、脚本或页面资源。没有新的必选依赖，也没有内嵌网页服务。
 
 单场数据质量报告也是本仓库自己的实现：只读已经写好的 JSON，统计镜头、帧和点三级标定、坐标覆盖、号码置信度，以及报告里已经写好的速度提示，再写成 `quality_report.json` 与一份本地 HTML。它不重算速度，不把未知写成 0，也不复制其他项目的页面。没有新的必选依赖。
+
+本机工作台是可选的 `web` 额外依赖。页面由本仓库的模板渲染，版式参考职业跟踪数据产品常见的深色侧栏和比赛列表，没有复制 SkillCorner 或其他产品的页面代码、标识或样式表。Starlette、Jinja2、Uvicorn 都是 BSD-3-Clause，不把 AGPL 或 CC BY-NC 带进网站。安装 `web` 不会安装或替换 PyTorch。
 
 ## 二、模型权重
 

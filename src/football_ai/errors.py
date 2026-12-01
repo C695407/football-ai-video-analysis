@@ -79,6 +79,22 @@ class ExportError(FootballAIError):
     """The tracking export could not read an existing run or write its files."""
 
 
+class WebError(FootballAIError):
+    """The local website could not be started with the given host, port, or workspace."""
+
+
+class MissingWebDependencyError(WebError):
+    """Starlette, Jinja2, or Uvicorn is not installed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The local website is not installed. "
+            'From the repository root run: python -m pip install -e ".[web]" '
+            "This extra installs Starlette, Jinja2, and Uvicorn. "
+            "It does not install or replace PyTorch."
+        )
+
+
 class StageFailedError(FootballAIError):
     """An enabled pipeline stage raised an unexpected error."""
 

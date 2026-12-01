@@ -193,3 +193,14 @@ def test_project_metadata_declares_cli_and_lightweight_dependencies():
     assert "rapidocr-onnxruntime" in all_blob
     assert "ultralytics" in all_blob
     assert "rapidocr" not in blob
+    web = project["optional-dependencies"]["web"]
+    web_blob = " ".join(web).lower()
+    assert any(item.lower().startswith("starlette") for item in web)
+    assert any(item.lower().startswith("jinja2") for item in web)
+    assert any(item.lower().startswith("uvicorn") for item in web)
+    for banned in ("torch", "ultralytics", "opencv", "rapidocr"):
+        assert banned not in web_blob
+    dev_blob = " ".join(project["optional-dependencies"]["dev"]).lower()
+    assert "torch" not in dev_blob
+    assert "httpx2" in dev_blob
+    assert "starlette" not in all_blob

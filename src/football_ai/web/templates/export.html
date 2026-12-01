@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">这里只下载运行目录里已经写好的三份标准轨迹。没有文件就保持未生成。本页不会调用导出，也不会改采样率。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code>{% if problem is none %} · {{ runs|length }} 场{% endif %}</p>
+{% if problem == "missing" %}
+<section class="panel empty">
+  <h2>工作区目录不存在</h2>
+  <p>没有可下载的轨迹文件。</p>
+</section>
+{% elif problem == "not_directory" %}
+<section class="panel empty">
+  <h2>工作区必须是文件夹</h2>
+  <p>当前路径是一个文件，无法读取标准轨迹。</p>
+</section>
+{% elif runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>运行</th><th>采样</th><th>JSONL</th><th>元数据</th><th>CSV</th></tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td><a class="name" href="{{ run.href }}">{{ run.run_id }}</a><span class="sub">{{ run.relative_path }}</span></td>
+        <td>{{ run.sampling }}</td>
+        {% for item in run.export_files %}
+        <td>
+          {% if item.href %}
+          <a class="button quiet" href="{{ item.href }}">{{ item.label }}</a>
+          {% else %}
+          <span class="pill no">未生成</span>
+          {% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<section class="panel empty">
+  <div class="pitch" aria-hidden="true"><span></span></div>
+  <h2>还没有标准轨迹</h2>
+  <p>先用 <code>football-ai export-tracks --run-dir</code> 对已有运行目录写出三份文件。本页不会补写它们。</p>
+</section>
+{% endif %}
+{% endblock %}

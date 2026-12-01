@@ -22,6 +22,8 @@ from football_ai.web.discovery import (
     video_fps_label,
     window_label,
 )
+from football_ai.web.files import resolve_download
+from football_ai.web.quality_view import load_quality_report
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -31,8 +33,8 @@ NAV: tuple[dict[str, object], ...] = (
     {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": True},
     {"key": "jobs", "href": "/jobs", "label": "任务", "later": True},
     {"key": "results", "href": "/results", "label": "比赛结果", "later": True},
-    {"key": "quality", "href": "/quality", "label": "数据质量", "later": True},
-    {"key": "export", "href": "/export", "label": "数据导出", "later": True},
+    {"key": "quality", "href": "/quality", "label": "数据质量", "later": False},
+    {"key": "export", "href": "/export", "label": "数据导出", "later": False},
     {"key": "clubs", "href": "/clubs", "label": "俱乐部", "later": True},
 )
 
@@ -51,16 +53,6 @@ PLACEHOLDERS: dict[str, dict[str, str]] = {
         "title": "比赛结果",
         "eyebrow": "即将推出",
         "lead": "查看球场轨迹、跑动数据、热力图和标注视频。",
-    },
-    "quality": {
-        "title": "数据质量",
-        "eyebrow": "即将推出",
-        "lead": "在页面里打开已经生成的质量报告。",
-    },
-    "export": {
-        "title": "数据导出",
-        "eyebrow": "即将推出",
-        "lead": "下载 JSONL、CSV 和元数据。",
     },
     "clubs": {
         "title": "俱乐部",
@@ -116,6 +108,68 @@ def create_app(workspace: Path):
             runs=[run_view(run) for run in scan.runs],
         )
 
+    async def quality(request: Request):
+        scan = discover_runs(root)
+        return render(
+            request,
+            "quality.html",
+            "quality",
+            title="数据质量",
+            eyebrow="已有报告",
+            workspace=str(scan.root),
+            problem=_problem(scan),
+            runs=[run_view(run) for run in scan.runs],
+        )
+
+    async def quality_detail(request: Request):
+        scan = discover_runs(root)
+        run = find_run(scan, request.query_params.get("path"))
+        if run is None:
+            raise HTTPException(status_code=404)
+        view = run_view(run)
+        report = load_quality_report(run_directory(scan.root, run) / "quality_report.json")
+        return render(
+            request,
+            "quality_run.html",
+            "quality",
+            title=view["run_id"],
+            eyebrow="数据质量",
+            workspace=str(scan.root),
+            run=view,
+            report=report,
+        )
+
+    async def export_page(request: Request):
+        scan = discover_runs(root)
+        return render(
+            request,
+            "export.html",
+            "export",
+            title="数据导出",
+            eyebrow="已有文件",
+            workspace=str(scan.root),
+            problem=_problem(scan),
+            runs=[run_view(run) for run in scan.runs],
+        )
+
+    async def download(request: Request):
+        from starlette.responses import FileResponse
+
+        scan = discover_runs(root)
+        run = find_run(scan, request.query_params.get("path"))
+        if run is None:
+            raise HTTPException(status_code=404)
+        resolved = resolve_download(run_directory(scan.root, run), request.query_params.get("name") or "")
+        if resolved is None:
+            raise HTTPException(status_code=404)
+        path, media_type, disposition = resolved
+        return FileResponse(
+            path,
+            media_type=media_type,
+            filename=path.name,
+            content_disposition_type=disposition,
+        )
+
     async def run_detail(request: Request):
         scan = discover_runs(root)
         run = find_run(scan, request.query_params.get("path"))
@@ -140,15 +194,16 @@ def create_app(workspace: Path):
         return endpoint
 
     async def not_found(request: Request, exc: HTTPException):
-        missing_run = request.url.path.rstrip("/") == "/library/view"
+        kind = _not_found_kind(request.url.path)
+        titles = {"run": "没有这场运行", "file": "没有这个文件", "page": "没有这个页面"}
         return render(
             request,
             "not_found.html",
             "",
             status_code=exc.status_code,
-            title="没有这场运行" if missing_run else "没有这个页面",
+            title=titles[kind],
             eyebrow="404",
-            missing_run=missing_run,
+            missing_kind=kind,
         )
 
     routes = [
@@ -158,8 +213,10 @@ def create_app(workspace: Path):
         Route("/analyze", placeholder("analyze")),
         Route("/jobs", placeholder("jobs")),
         Route("/results", placeholder("results")),
-        Route("/quality", placeholder("quality")),
-        Route("/export", placeholder("export")),
+        Route("/quality", quality),
+        Route("/quality/view", quality_detail),
+        Route("/export", export_page),
+        Route("/files", download),
         Route("/clubs", placeholder("clubs")),
     ]
     app = Starlette(routes=routes, exception_handlers={404: not_found})
@@ -183,6 +240,20 @@ def serve_local_site(workspace: Path, host: str, port: int) -> None:
 
 def run_href(relative_path: str) -> str:
     return "/library/view?path=" + quote(relative_path, safe="")
+
+
+def quality_href(relative_path: str) -> str:
+    return "/quality/view?path=" + quote(relative_path, safe="")
+
+
+def file_href(relative_path: str, name: str) -> str:
+    return "/files?path=" + quote(relative_path, safe="") + "&name=" + quote(name, safe="")
+
+
+def run_directory(workspace: Path, run: RunRecord) -> Path:
+    if run.relative_path == ".":
+        return workspace
+    return workspace / Path(run.relative_path)
 
 
 def run_view(run: RunRecord) -> dict[str, object]:
@@ -216,8 +287,32 @@ def run_view(run: RunRecord) -> dict[str, object]:
         "sampling": sampling_label(run),
         "quality": quality_label(flags),
         "quality_kind": _pill_kind(quality_label(flags)),
+        "quality_href": quality_href(run.relative_path) if flags.quality_json else None,
+        "quality_files": _named_files(
+            run.relative_path,
+            (
+                ("quality_report.json", "下载 JSON", flags.quality_json),
+                ("quality_report.html", "打开 HTML", flags.quality_html),
+            ),
+        ),
         "export": export_label(flags),
         "export_kind": _pill_kind(export_label(flags)),
+        "has_openable": bool(
+            flags.quality_json
+            or flags.quality_html
+            or flags.standard_tracks_jsonl
+            or flags.standard_tracks_meta
+            or flags.standard_tracks_csv
+        ),
+        "export_files": _named_files(
+            run.relative_path,
+            (
+                ("standard_tracks.jsonl", "下载 JSONL", flags.standard_tracks_jsonl),
+                ("standard_tracks_meta.json", "下载元数据", flags.standard_tracks_meta),
+                ("standard_tracks.csv", "下载 CSV", flags.standard_tracks_csv),
+            ),
+            keep_missing=True,
+        ),
         "video_fps": video_fps_label(run),
         "stages": [
             {"name": name, "status": stage_status_label(status)}
@@ -247,6 +342,35 @@ def _problem(scan: WorkspaceScan) -> str | None:
     if not scan.is_directory:
         return "not_directory"
     return None
+
+
+def _named_files(
+    relative_path: str,
+    specs: tuple[tuple[str, str, bool], ...],
+    *,
+    keep_missing: bool = False,
+) -> list[dict[str, str | None]]:
+    rows: list[dict[str, str | None]] = []
+    for name, label, present in specs:
+        if not present and not keep_missing:
+            continue
+        rows.append(
+            {
+                "name": name,
+                "label": label,
+                "href": file_href(relative_path, name) if present else None,
+            }
+        )
+    return rows
+
+
+def _not_found_kind(path: str) -> str:
+    cleaned = path.rstrip("/") or "/"
+    if cleaned == "/files":
+        return "file"
+    if cleaned in {"/library/view", "/quality/view"}:
+        return "run"
+    return "page"
 
 
 def _pill_kind(label: str) -> str:

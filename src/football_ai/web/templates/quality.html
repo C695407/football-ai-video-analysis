@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">这里只打开运行目录里已经写好的质量报告。页面不重新计算，也不把几项比值合成一个总分。还没有报告的运行保持未生成。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code>{% if problem is none %} · {{ runs|length }} 场{% endif %}</p>
+{% if problem == "missing" %}
+<section class="panel empty">
+  <h2>工作区目录不存在</h2>
+  <p>没有可打开的质量报告。</p>
+</section>
+{% elif problem == "not_directory" %}
+<section class="panel empty">
+  <h2>工作区必须是文件夹</h2>
+  <p>当前路径是一个文件，无法读取质量报告。</p>
+</section>
+{% elif runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>运行</th><th>视频</th><th>质量报告</th><th>文件</th></tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td><a class="name" href="{{ run.href }}">{{ run.run_id }}</a><span class="sub">{{ run.relative_path }}</span></td>
+        <td>{{ run.video_filename }}</td>
+        <td><span class="pill {{ run.quality_kind }}">{{ run.quality }}</span></td>
+        <td>
+          {% if run.quality_href %}
+          <a class="button quiet" href="{{ run.quality_href }}">查看</a>
+          {% endif %}
+          {% for item in run.quality_files %}
+          <a class="button quiet" href="{{ item.href }}">{{ item.label }}</a>
+          {% endfor %}
+          {% if not run.quality_href and not run.quality_files %}
+          <span class="pill no">未生成</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<section class="panel empty">
+  <div class="pitch" aria-hidden="true"><span></span></div>
+  <h2>还没有质量报告</h2>
+  <p>先用 <code>football-ai quality --run-dir</code> 对已有运行目录写出 <code>quality_report.json</code>。本页不会补写这份文件。</p>
+</section>
+{% endif %}
+{% endblock %}

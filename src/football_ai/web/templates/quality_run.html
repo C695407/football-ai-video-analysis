@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">{{ run.video_filename }} · {{ run.relative_path }}</p>
+{% if report.state == "missing" %}
+<section class="panel">
+  <h2>还没有 quality_report.json</h2>
+  <p>这个运行目录里没有可读的质量报告。页面不会现算一份，也不会把未知写成 0。</p>
+</section>
+{% elif report.state == "unreadable" %}
+<section class="panel">
+  <h2>quality_report.json 无法读取</h2>
+  <p>文件在，但不是一份 JSON 对象。比值留空，不改这个文件。</p>
+</section>
+{% else %}
+<p class="workspace">数值直接来自 quality_report.json。比值为空时显示未知，不重新计算。文件里写下的 0 会照实显示。</p>
+<section class="panel">
+  <h2>质量概览</h2>
+  <p>分项列出，不合成一个总分。</p>
+  <table>
+    <thead><tr><th>指标</th><th>分子</th><th>分母</th><th>比值</th></tr></thead>
+    <tbody>
+      {% for row in report.metrics %}
+      <tr>
+        <td>{{ row.label }}</td>
+        <td>{{ row.numerator }}</td>
+        <td>{{ row.denominator }}</td>
+        <td data-ratio="{{ row.label }}">{{ row.ratio }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p>{{ report.jersey }}</p>
+</section>
+<section class="panel">
+  <h2>提示</h2>
+  {% if report.warnings is none %}
+  <p>文件里没有 warnings，提示未知。</p>
+  {% elif report.warnings %}
+  <ul>
+    {% for line in report.warnings %}
+    <li>{{ line }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>没有提示。</p>
+  {% endif %}
+</section>
+{% endif %}
+{% if run.quality_files %}
+<div class="actions">
+  {% for item in run.quality_files %}
+  <a class="button quiet" href="{{ item.href }}">{{ item.label }}</a>
+  {% endfor %}
+</div>
+<p>完整的球员表和镜头表在已有的 <code>quality_report.html</code> 里。打开它不会改运行目录。</p>
+{% endif %}
+{% endblock %}

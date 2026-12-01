@@ -13,9 +13,9 @@
 - 球员热力图
 - 比赛数据分析报告
 
-## 当前状态（阶段 6 报告 + 单场数据质量）
+## 当前状态（阶段 6 报告 + 单场数据质量 + 标准轨迹导出）
 
-阶段 1 的输入探测和运行目录、阶段 2 的 **detect**、阶段 3 的 **track**、阶段 4 的 **jersey_ocr**、阶段 5 的 **calibrate** 和 **metrics** 仍然是入口。阶段 6 实现 **report**。`quality` 接在 `report` 之后，只读已经写好的运行目录。
+阶段 1 的输入探测和运行目录、阶段 2 的 **detect**、阶段 3 的 **track**、阶段 4 的 **jersey_ocr**、阶段 5 的 **calibrate** 和 **metrics** 仍然是入口。阶段 6 实现 **report**。`quality` 接在 `report` 之后，只读已经写好的运行目录。`export_tracks` 再接在 `quality` 之后，同样只追加标准轨迹文件。
 
 `calibrate` 用白线几何和单应矩阵，把每个镜头里的脚点（检测框底边中点）投到可配置的标准球场上，默认 105 m × 68 m。镜头一切换就重新拟合；拟合失败、特写或质量不够时，`pitch_x_m` 和 `pitch_y_m` 一起保持为空，不猜测位置，也不沿用上一个机位的矩阵。
 
@@ -24,6 +24,10 @@
 `report` 读取这一次运行已经写出的轨迹、身份、标定、`metrics_summary.json`、`players_summary.csv` 和热力图索引，生成 `report.json` 与可在本地打开的 `report.html`。它不另算一套距离。号码识别是 `noop`、部分镜头没有标定、或没有热力图时，报告仍然可以完成。没有米制轨迹的球员在报告里距离、速度和冲刺仍为空，不是 0。支撑轨迹短于 `metrics.sprint_min_duration_sec`，或标定样本少于 `report.min_speed_samples` 时，最高速度会带一句提示，数值本身不改写。
 
 `quality` 在报告完成后再读 `report.json`、`calibration.json`、`tracks.jsonl`、`identities.json`、`metrics_summary.json`、`run_manifest.json` 和 `video_meta.json`，写出 `quality_report.json` 与 `quality_report.html`。它不改写已有的比赛产物，也不把未知记成 0。镜头只要有一帧通过阈值就算有效，所以质量报告同时给出镜头级、帧级和点级三个比例。`football-ai quality --run-dir <已有运行目录>` 可以在不重跑检测、追踪、标定、指标和比赛报告的情况下，给以前已经跑完的目录补上这两份文件。
+
+`export_tracks` 读取 `tracks.jsonl`、`identities.json`、`calibration.json`、`run_manifest.json` 和 `video_meta.json`，写出 `standard_tracks.jsonl`、`standard_tracks_meta.json` 和 `standard_tracks.csv`。它不改写已有的比赛产物，也不读 `players_summary.csv`。每一行是 `tracks.jsonl` 里真实分析过的一帧，时间戳用该帧的 `timestamp_sec`，不把坐标复制到没有分析过的 0.1 秒格子上。采样率按这些时间戳的间隔计算，`sampling_method` 为 `actual_frames_only`。配置里的 `detection.frame_stride` 不参与计算。这一阶段不把结果重做成 10 FPS，也不声称文件是一份完整的 10 FPS 采样。`player_id` 在有俱乐部名单之前保持为空，不会把 `player_key` 抄进去。号码和号码置信度未知时为空，不写成 0；号码置信度只来自身份，不用检测置信度填。`tracks.jsonl` 里已经有的框算检测，即使米制坐标为空也是 `is_detected=true`、`source=detected`，不会说成推断，也不会为该帧没有出现的人补一行。
+
+源坐标的原点在近端边线与左侧球门线的交点，x 沿球场长度指向另一侧球门线，y 从近端边线指向远端边线。导出原点是球场中心。只有 `pitch_x_m` 和 `pitch_y_m` 都不是空时才换算：`x = pitch_x_m - pitch_length_m/2`，`y = pitch_y_m - pitch_width_m/2`。长和宽读这一次运行的 `calibration.json`。任一源坐标为空时，x 和 y 保持为空，不会把空当成 0 再相减。超出球场的点保留，y 轴不翻转。`stages.export_tracks: false` 时这一阶段记为 `skipped`。`football-ai export-tracks --run-dir <已有运行目录>` 可以给这次改动之前已经跑完的目录补上这三份文件。`--match-id` 可以省略；省略时 `match_id` 为空，`run_id` 仍会写入。不会从视频文件名编造比赛名。
 
 检测框仍是图像像素。距离和速度在对应镜头成功标定之前保持为空，不会把像素当成距离。
 
@@ -39,6 +43,8 @@
 - `report`：写出 `report.json` 和 `report.html`。用浏览器直接打开 HTML，热力图用运行目录里的相对路径
 - `quality`：写出 `quality_report.json` 和 `quality_report.html`。`stages.quality: false` 时这一阶段记为 `skipped`，前面的阶段照常完成
 - `football-ai quality --run-dir <已有运行目录>`：只根据目录里已有的 JSON 补写两份质量文件
+- `export_tracks`：写出 `standard_tracks.jsonl`、`standard_tracks_meta.json` 和 `standard_tracks.csv`。`stages.export_tracks: false` 时这一阶段记为 `skipped`
+- `football-ai export-tracks --run-dir <已有运行目录>`：只根据目录里已有的 JSON 补写三份标准轨迹文件。`--match-id` 可选
 - `extract_clip`：用 ffmpeg 剪切时间窗，不修改源视频
 
 ## 环境
@@ -112,12 +118,20 @@ football-ai run --video <video_path> --device cpu --frame-stride 5 --max-frames 
 football-ai quality --run-dir <已有运行目录>
 ```
 
+对已经跑完的目录补一份标准轨迹，不重跑前面的阶段，也不改写已有文件：
+
+```bash
+football-ai export-tracks --run-dir <已有运行目录>
+football-ai export-tracks --run-dir <已有运行目录> --match-id <match_id>
+```
+
 也可以不安装脚本，直接用模块入口：
 
 ```bash
 python -m football_ai probe <video_path> --json
 python -m football_ai run --video <video_path>
 python -m football_ai quality --run-dir <已有运行目录>
+python -m football_ai export-tracks --run-dir <已有运行目录>
 ```
 
 - `--video` 覆盖配置里的 `input.video_path`。默认配置故意留空。
@@ -125,7 +139,7 @@ python -m football_ai quality --run-dir <已有运行目录>
 - `--output` 是这一次运行的目录。省略时使用 `outputs/<run_id>/`。
 - 省略 `--config` 时，如果当前目录有 `configs/default.yaml` 就加载它，否则使用与该文件相同的内置默认值。
 
-`detect`、`track`、`jersey_ocr`、`calibrate`、`metrics`、`report` 和 `quality` 完成后状态是 `succeeded`。某个镜头没有标出球场时，标定阶段仍然是 `succeeded`，只是该镜头的坐标为空；报告同样是 `succeeded`，没有米制轨迹的球员距离和速度留空。质量报告在分母为 0 时把比值留空，不写成 0。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 或 `ocr` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。没有成功标定的镜头上，距离和速度保持为空。
+`detect`、`track`、`jersey_ocr`、`calibrate`、`metrics`、`report`、`quality` 和 `export_tracks` 完成后状态是 `succeeded`。某个镜头没有标出球场时，标定阶段仍然是 `succeeded`，只是该镜头的坐标为空；报告同样是 `succeeded`，没有米制轨迹的球员距离和速度留空。质量报告在分母为 0 时把比值留空，不写成 0。配置里关掉的阶段是 `skipped`。状态、耗时和阶段统计写入 `run_manifest.json`。已知错误（文件不存在、ffprobe 缺失、未安装 `ml` 或 `ocr` 额外依赖、配置无效、输出目录非空、阶段失败）退出码为 1，参数用法错误退出码为 2。只想生成运行目录、不跑模型时，把 `stages.detect`、`stages.track` 和 `stages.jersey_ocr` 设为 `false`。不读号码但仍然要身份键时，保留 `stages.jersey_ocr: true`，并把 `jersey_ocr.backend` 设为 `noop`。没有成功标定的镜头上，距离和速度保持为空。
 
 ## 运行目录
 
@@ -148,6 +162,9 @@ outputs/<run_id>/
 ├── report.html            # 可在本地打开的同一份报告，图片相对链接到 heatmaps/
 ├── quality_report.json    # 镜头/帧/点三级质量、坐标覆盖、号码置信度、速度与短轨迹提示
 ├── quality_report.html    # 可在本地打开的同一份质量报告，中文，不合成一个总分
+├── standard_tracks.jsonl  # 每个真实分析帧一行。原点是球场中心。未知坐标留空
+├── standard_tracks_meta.json  # 采样率、坐标轴、换算式、空值约定、match_id 来源
+├── standard_tracks.csv    # 与 jsonl 相同的对象，摊成一行一个目标。未知是空单元格
 ├── annotated_detections.mp4   # 仅当保存标注视频时出现
 ├── annotated_tracks.mp4       # 仅当保存标注视频时出现
 ├── annotated_identities.mp4   # 仅当保存标注视频时出现
@@ -197,7 +214,9 @@ outputs/<run_id>/
 
 球员轨迹在原有字段之外增加 `jersey_number`（整数或 `null`）和 `player_key`。球和裁判的轨迹保持阶段 3 的字段，便于旧的读取代码继续工作。
 
-`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。jersey_ocr 阶段的 `metrics` 包含 `backend_used`、`tracks_evaluated`、`crops_evaluated`、`tracks_with_jersey`、`unique_players`、`merged_entities_count` 和 `elapsed_sec`。calibrate 阶段的 `metrics` 包含 `frames_evaluated`、`shots_evaluated`、`shots_with_valid_homography`、`points_projected`、`points_left_null` 和 `elapsed_sec`。metrics 阶段的 `metrics` 包含 `players_scored`、`total_calibrated_distance_samples`、`heatmaps_written` 和 `elapsed_sec`。report 阶段的 `metrics` 包含 `players`、`players_with_distance`、`players_without_distance`、`shots_calibrated`、`shots_left_null`、`points_calibrated`、`points_left_null`、`speed_cautions` 和 `elapsed_sec`。quality 阶段的 `metrics` 包含 `shots`、`shot_validity_ratio`、`frame_validity_ratio`、`point_validity_ratio`、`warnings` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成；标定成功与否要看 `shots_with_valid_homography`，不要把像素位移当成跑动。`report` 为 `succeeded` 表示 `report.json` 和 `report.html` 已写出，不表示每一名球员都有米制距离。`quality` 为 `succeeded` 表示两份质量文件已写出；比值为空表示分母是 0，不是测到了零。
+`standard_tracks.jsonl` 的每一行是一个已经分析过的帧，不是按 10 FPS 补出来的格子。`timestamp` 来自 `tracks.jsonl` 的 `timestamp_sec`。`objects` 里球员和球用同一套字段。`player_id` 为空。`player_key`、`entity_id`、`track_id` 只在这次运行内有效。球没有 `player_key`。`confidence` 与 `detection_confidence` 都是检测置信度，`jersey_confidence` 是另一列。CSV 里未知留空，不写 0。
+
+`run_manifest.json` 里 detect 阶段的 `metrics` 包含 `frames_processed`、`total_detections`、`detections_by_class`、`device_used`、`fp16_used`、`model` 和 `elapsed_sec`。track 阶段的 `metrics` 包含 `frames_processed`、`total_tracks`、`unique_track_ids`、`unique_entity_ids`、`shot_cuts_detected` 和 `elapsed_sec`。jersey_ocr 阶段的 `metrics` 包含 `backend_used`、`tracks_evaluated`、`crops_evaluated`、`tracks_with_jersey`、`unique_players`、`merged_entities_count` 和 `elapsed_sec`。calibrate 阶段的 `metrics` 包含 `frames_evaluated`、`shots_evaluated`、`shots_with_valid_homography`、`points_projected`、`points_left_null` 和 `elapsed_sec`。metrics 阶段的 `metrics` 包含 `players_scored`、`total_calibrated_distance_samples`、`heatmaps_written` 和 `elapsed_sec`。report 阶段的 `metrics` 包含 `players`、`players_with_distance`、`players_without_distance`、`shots_calibrated`、`shots_left_null`、`points_calibrated`、`points_left_null`、`speed_cautions` 和 `elapsed_sec`。quality 阶段的 `metrics` 包含 `shots`、`shot_validity_ratio`、`frame_validity_ratio`、`point_validity_ratio`、`warnings` 和 `elapsed_sec`。export_tracks 阶段的 `metrics` 包含 `frames`、`objects`、`sampling_rate`、`sampling_method`、`video_fps`、`observed_frame_step` 和 `elapsed_sec`。`status` 为 `succeeded` 表示这一阶段已完成；标定成功与否要看 `shots_with_valid_homography`，不要把像素位移当成跑动。`report` 为 `succeeded` 表示 `report.json` 和 `report.html` 已写出，不表示每一名球员都有米制距离。`quality` 为 `succeeded` 表示两份质量文件已写出；比值为空表示分母是 0，不是测到了零。`export_tracks` 为 `succeeded` 表示三份标准轨迹文件已写出；`sampling_rate` 来自轨迹时间戳，不是一份声称完整的 10 FPS 采样。
 
 坐标轴是相对摄像机的：图像里更低的一条边线是 `y = 0`（近端边线），图像左侧的横线是较小的 `x`。这不是进攻方向。纯翻转不改变距离和速度。热力图用同一套轴，近端边线在网格的第 0 行，PNG 里远端边线在画面上方。
 
@@ -273,7 +292,7 @@ outputs/<run_id>/
 | `metrics.save_annotated_video` | `false` | 为 true 时写出俯视的 `annotated_pitch.mp4` |
 | `report.min_speed_samples` | `4` | 支撑轨迹的标定样本少于此数，或短于 `metrics.sprint_min_duration_sec` 时，报告给最高速度加提示，不改数值 |
 | `quality.short_visible_track_sec` | `null` | 已有米制坐标、但可见时长短于该秒数时，质量报告另给一条短可见轨迹提示。`null` 表示关闭。它不是冲刺时长，也不是 `report.min_speed_samples`。没有标定帧的球员仍算无坐标 |
-| `stages.*` | `true` | `detect`、`track`、`jersey_ocr`、`calibrate`、`metrics`、`report` 与 `quality` 都会运行 |
+| `stages.*` | `true` | `detect`、`track`、`jersey_ocr`、`calibrate`、`metrics`、`report`、`quality` 与 `export_tracks` 都会运行。`export_tracks: false` 时不写标准轨迹；`football-ai export-tracks` 仍可给已有目录补写 |
 
 ## 库接口
 
@@ -322,6 +341,7 @@ outputs/<run_id>/
 │   ├── metrics/
 │   ├── report/
 │   ├── quality/
+│   ├── export/
 │   ├── pipeline.py
 │   ├── schemas.py
 │   └── video/
@@ -330,4 +350,4 @@ outputs/<run_id>/
 
 ## 许可证与范围
 
-实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。球场标定是本仓库的白线几何和单应矩阵，热力图画在米制平面上，不复制其他分析仓库的热力图代码。比赛报告读取这些已有产物，写成 JSON 和一份可离线打开的 HTML，不复制其他项目的报告模板。数据质量报告同样只读这些产物，并说明当前球场原点在近端边线与左侧球门线的交点，而不是 SkillCorner 的球场中心，本阶段不做坐标转换。基础安装不依赖 PyTorch 或 OCR 运行库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR。单元测试里的标定和指标使用 NumPy，不需要 GPU，也不下载权重。
+实现遵循 `docs/license-ledger.md` 与 `docs/collaboration-rules.md`：不拷贝第三方仓库源码，不提交媒体与权重。阶段 0 的环境记录和后续闸门见 `docs/phase0-gates.md`。检测通过 Ultralytics 的 Python API 调用，不把上游仓库的源码或 `*.pt` 权重复制进本仓库。追踪不依赖 ByteTrack 或其他跟踪仓库的源码，默认外观特征是 NumPy 颜色直方图。球衣号码通过可选的 RapidOCR API 读取数字，投票和身份关联是本仓库自己的实现；PARSeq 与 CC BY-NC 的号码流水线只留作以后的可替换后端，不把它们的源码或权重复制进来。球场标定是本仓库的白线几何和单应矩阵，热力图画在米制平面上，不复制其他分析仓库的热力图代码。比赛报告读取这些已有产物，写成 JSON 和一份可离线打开的 HTML，不复制其他项目的报告模板。数据质量报告同样只读这些产物，并说明当前球场原点在近端边线与左侧球门线的交点，而不是 SkillCorner 的球场中心，质量报告本身不做坐标转换。标准轨迹导出在此之后把已有的米制坐标平移到球场中心，保留真实时间戳，不重采样，也不改写质量报告。基础安装不依赖 PyTorch 或 OCR 运行库；只有安装 `ml` 额外依赖后才会加载检测模型或用 OpenCV 读帧，只有安装 `ocr` 额外依赖后才会加载 RapidOCR。单元测试里的标定和指标使用 NumPy，不需要 GPU，也不下载权重。

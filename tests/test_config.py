@@ -90,6 +90,7 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.stages.metrics is True
     assert config.stages.report is True
     assert config.stages.quality is True
+    assert config.stages.export_tracks is True
 
 
 def test_default_yaml_matches_builtin_defaults():
@@ -131,6 +132,7 @@ stages:
     assert loaded.stages.track is True
     assert loaded.stages.report is True
     assert loaded.stages.quality is True
+    assert loaded.stages.export_tracks is True
     assert loaded.detection.model == "yolo11s.pt"
     assert loaded.detection.class_map["sports ball"] == "ball"
     assert loaded.tracking.track_buffer == 30

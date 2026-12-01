@@ -15,7 +15,8 @@ from football_ai.config import (
     resolve_config_path,
     validate_config,
 )
-from football_ai.errors import ConfigError, FootballAIError, QualityError
+from football_ai.errors import ConfigError, ExportError, FootballAIError, QualityError
+from football_ai.export.stage import build_standard_tracks, write_standard_tracks
 from football_ai.io import read_json
 from football_ai.pipeline import execute_run
 from football_ai.quality.stage import build_quality_report, write_quality_reports
@@ -34,7 +35,10 @@ def build_parser() -> argparse.ArgumentParser:
             "The jersey OCR stage votes shirt numbers when the ocr extra is installed. "
             "The report stage writes report.json and report.html from the run directory. "
             "The quality stage then writes quality_report.json and quality_report.html. "
-            "football-ai quality rebuilds those two files from a finished run directory."
+            "The export stage writes standard_tracks.jsonl, standard_tracks_meta.json, "
+            "and standard_tracks.csv from the analysis frames already stored. "
+            "football-ai quality rebuilds the quality files from a finished run directory. "
+            "football-ai export-tracks writes the three standard tracking files from a finished run directory."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -154,6 +158,31 @@ def build_parser() -> argparse.ArgumentParser:
             "visible-duration warning stays off."
         ),
     )
+
+    export_tracks = subparsers.add_parser(
+        "export-tracks",
+        help=(
+            "Write standard_tracks.jsonl, standard_tracks_meta.json, and standard_tracks.csv "
+            "from an existing run directory."
+        ),
+    )
+    export_tracks.add_argument(
+        "--run-dir",
+        required=True,
+        help=(
+            "Existing analysis directory that already contains tracks.jsonl, identities.json, "
+            "calibration.json, and video_meta.json. Detection, tracking, calibration, metrics, "
+            "the match report, and the quality report are not run again."
+        ),
+    )
+    export_tracks.add_argument(
+        "--match-id",
+        default=None,
+        help=(
+            "Optional match id written into the export. Omit it to leave match_id null. "
+            "The video filename is not used as a match name."
+        ),
+    )
     return parser
 
 
@@ -169,6 +198,8 @@ def main(argv: list[str] | None = None) -> None:
             code = command_run(args)
         elif args.command == "quality":
             code = command_quality(args)
+        elif args.command == "export-tracks":
+            code = command_export_tracks(args)
         else:
             parser.error(f"Unknown command {args.command!r}.")
             return
@@ -226,6 +257,62 @@ def command_quality(args: argparse.Namespace) -> int:
     json_path, html_path = write_quality_reports(run_dir, payload)
     print(format_quality_summary(payload, json_path, html_path))
     return 0
+
+
+def command_export_tracks(args: argparse.Namespace) -> int:
+    """Write the three standard tracking files for a run that has already finished."""
+
+    run_dir = Path(args.run_dir)
+    if not run_dir.is_dir():
+        raise ExportError(
+            f"Run directory not found: {run_dir}. "
+            "Pass the existing analysis folder with --run-dir."
+        )
+    match_id = args.match_id
+    source = "not_provided" if match_id is None else "cli"
+    frames, metadata = build_standard_tracks(
+        run_dir,
+        match_id=match_id,
+        match_id_source=source,
+    )
+    jsonl_path, meta_path, csv_path = write_standard_tracks(run_dir, frames, metadata)
+    print(format_export_summary(metadata, jsonl_path, meta_path, csv_path))
+    return 0
+
+
+def _export_text(value: object) -> str:
+    if value is None:
+        return "null"
+    return str(value)
+
+
+def format_export_summary(
+    metadata: dict[str, object],
+    jsonl_path: Path,
+    meta_path: Path,
+    csv_path: Path,
+) -> str:
+    lines = [
+        f"run_id: {metadata['run_id']}",
+        f"match_id: {_export_text(metadata.get('match_id'))}",
+        f"match_id_source: {metadata['match_id_source']}",
+        f"standard_tracks: {jsonl_path}",
+        f"standard_tracks_meta: {meta_path}",
+        f"standard_tracks_csv: {csv_path}",
+        f"frames: {metadata['frame_count']}",
+        f"objects: {metadata['object_count']}",
+        f"sampling_rate: {_export_text(metadata.get('sampling_rate'))}",
+        f"sampling_method: {metadata['sampling_method']}",
+        f"video_fps: {_export_text(metadata.get('video_fps'))}",
+        f"observed_frame_step: {_export_text(metadata.get('observed_frame_step'))}",
+        "note: timestamps are the analysis frames in tracks.jsonl. This is not a 10 FPS resample.",
+        "note: player_id stays null. Unknown jersey numbers and coordinates stay empty, not 0.",
+        (
+            "note: report.json, tracks.jsonl, identities.json, calibration.json, "
+            "quality_report.json, and quality_report.html were not rewritten."
+        ),
+    ]
+    return "\n".join(lines)
 
 
 def _quality_settings(args: argparse.Namespace, run_dir: Path) -> tuple[bool, float | None]:
@@ -376,6 +463,14 @@ def format_run_summary(manifest: RunManifest) -> str:
                 f"point_ratio={metrics.get('point_validity_ratio')} "
                 f"warnings={metrics.get('warnings')}"
             )
+        elif stage.name == "export_tracks" and "frames" in metrics:
+            lines.append(
+                "    "
+                f"frames={metrics.get('frames')} "
+                f"objects={metrics.get('objects')} "
+                f"sampling_rate={metrics.get('sampling_rate')} "
+                f"sampling_method={metrics.get('sampling_method')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
     lines.append("note: detect status succeeded means player and ball detection completed.")
     lines.append(
@@ -398,6 +493,11 @@ def format_run_summary(manifest: RunManifest) -> str:
     lines.append(
         "note: quality status succeeded means quality_report.json and quality_report.html were written. "
         "Existing match artifacts are not rewritten. A ratio stays null when its denominator is 0."
+    )
+    lines.append(
+        "note: export_tracks status succeeded means standard_tracks.jsonl, "
+        "standard_tracks_meta.json, and standard_tracks.csv were written from the analysis frames. "
+        "The sampling rate is measured from those timestamps. This is not a 10 FPS resample."
     )
     return "\n".join(lines)
 

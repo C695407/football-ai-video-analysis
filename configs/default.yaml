@@ -152,3 +152,7 @@ stages:
   metrics: true
   report: true
   quality: true
+  # Writes standard_tracks.jsonl, standard_tracks_meta.json, and
+  # standard_tracks.csv after quality. false records the stage as skipped.
+  # football-ai export-tracks can still backfill an existing run directory.
+  export_tracks: true

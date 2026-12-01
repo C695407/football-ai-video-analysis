@@ -6,7 +6,9 @@ tracks, votes shirt numbers, and writes ``identities.json``. Calibration
 projects foot points into meters. Metrics writes distance, speed, sprints, and
 pitch-plane heatmaps. The report reads those artifacts and writes
 ``report.json`` and ``report.html``. The quality stage reads the finished run
-and writes ``quality_report.json`` and ``quality_report.html``. Disabled stages
+and writes ``quality_report.json`` and ``quality_report.html``. The export
+stage then writes ``standard_tracks.jsonl``, ``standard_tracks_meta.json``,
+and ``standard_tracks.csv`` without resampling the frames. Disabled stages
 are ``skipped``. An unexpected exception is ``failed`` and stops later stages.
 """
 
@@ -102,6 +104,7 @@ _PHASE_NOTES: dict[str, str] = {
     "metrics": "Meter-based running metrics are not implemented in this phase.",
     "report": "The match report is not implemented in this phase.",
     "quality": "The per-match data quality report is not implemented in this phase.",
+    "export_tracks": "Standard tracking export is not implemented in this phase.",
 }
 
 
@@ -128,13 +131,16 @@ def default_stages() -> list[Stage]:
     boxes within a shot and links appearance across shot cuts. ``jersey_ocr``
     reads shirt numbers and writes canonical player identities. ``calibrate``
     maps a shot onto the pitch in meters. ``metrics`` writes distance, speed,
-    sprints, and pitch-plane heatmaps. ``report`` writes the match JSON and
+    sprints, and     pitch-plane heatmaps. ``report`` writes the match JSON and
     the local HTML dashboard from those artifacts. ``quality`` reads that
     finished run and writes the per-match data-quality JSON and HTML.
+    ``export_tracks`` writes the standard tracking files from the same run
+    and does not resample the analysis frames.
     """
 
     from football_ai.calibration.stage import CalibrateStage
     from football_ai.detection.stage import DetectStage
+    from football_ai.export.stage import ExportTracksStage
     from football_ai.jersey.stage import JerseyOCRStage
     from football_ai.metrics.stage import MetricsStage
     from football_ai.quality.stage import QualityStage
@@ -157,6 +163,8 @@ def default_stages() -> list[Stage]:
             stages.append(ReportStage())
         elif name == "quality":
             stages.append(QualityStage())
+        elif name == "export_tracks":
+            stages.append(ExportTracksStage())
         else:
             stages.append(PlaceholderStage(name))
     return stages

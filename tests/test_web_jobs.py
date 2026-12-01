@@ -143,6 +143,13 @@ def _dead_pid() -> int:
 
 
 def test_process_check_ignores_unrelated_and_invalid_pids():
+    """A live unrelated command is not the engine on Linux or Windows.
+
+    Windows can still open a process after it has exited. That used to count
+    as a match. The command line has to be read, so an unrelated sleeper is
+    False while it is alive and again after it exits.
+    """
+
     assert process_matches_engine(None) is False
     assert process_matches_engine(True) is False
     assert process_matches_engine(0) is False
@@ -157,16 +164,10 @@ def test_process_check_ignores_unrelated_and_invalid_pids():
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             seen = process_matches_engine(unrelated.pid)
-            if Path("/proc").is_dir():
-                if seen is False:
-                    break
-            elif seen is not False:
+            if seen is False:
                 break
             time.sleep(0.02)
-        if Path("/proc").is_dir():
-            assert seen is False
-        else:
-            assert seen is not False
+        assert seen is False
     finally:
         unrelated.kill()
         unrelated.wait(timeout=5)
@@ -462,6 +463,46 @@ def test_a_live_engine_stays_started_until_the_process_exits(tmp_path: Path):
     assert updated["exit_code"] is None
     assert updated["duration_sec"] is None
     assert _snapshot(launch.output_dir) == before_run
+
+
+def test_engine_command_requires_the_module_and_run_as_arguments():
+    from football_ai.web.jobs import _command_is_engine, _exit_code_is_still_running
+
+    assert _command_is_engine(["python", "-m", "football_ai", "run", "--video", "clip.mp4"])
+    assert _command_is_engine([sys.executable, "-c", "import time; time.sleep(30)", "football_ai", "run"])
+    assert not _command_is_engine([sys.executable, "-c", "import time; time.sleep(30)"])
+    assert not _command_is_engine(["python", "-c", "print('football_ai run')"])
+    assert _exit_code_is_still_running(259)
+    assert not _exit_code_is_still_running(0)
+    assert not _exit_code_is_still_running(1)
+
+
+def _windows_command_buffer(text: str, *, pointer_size: int, base: int, absolute: bool) -> bytes:
+    encoded = text.encode("utf-16-le")
+    pointer_at = 8 if pointer_size == 8 else 4
+    header = pointer_at + pointer_size
+    raw = bytearray(header + len(encoded))
+    raw[0:2] = len(encoded).to_bytes(2, "little")
+    raw[2:4] = (len(encoded) + 2).to_bytes(2, "little")
+    pointer = base + header if absolute else header
+    raw[pointer_at : pointer_at + pointer_size] = pointer.to_bytes(pointer_size, "little")
+    raw[header:] = encoded
+    return bytes(raw)
+
+
+def test_windows_command_line_buffer_accepts_an_absolute_pointer_or_an_offset():
+    from football_ai.web.jobs import _command_line_from_process_buffer
+
+    text = "python -m football_ai run --video clip.mp4"
+    base = 0x200000
+    for pointer_size in (8, 4):
+        absolute = _windows_command_buffer(text, pointer_size=pointer_size, base=base, absolute=True)
+        offset = _windows_command_buffer(text, pointer_size=pointer_size, base=base, absolute=False)
+        assert _command_line_from_process_buffer(absolute, pointer_size=pointer_size, buffer_base=base) == text
+        assert _command_line_from_process_buffer(offset, pointer_size=pointer_size, buffer_base=base) == text
+    truncated = _windows_command_buffer(text, pointer_size=8, base=base, absolute=True)[:12]
+    assert _command_line_from_process_buffer(truncated, pointer_size=8, buffer_base=base) is None
+    assert _command_line_from_process_buffer(b"", pointer_size=8, buffer_base=base) is None
 
 
 def test_empty_jobs_page_does_not_create_a_jobs_directory(tmp_path: Path):

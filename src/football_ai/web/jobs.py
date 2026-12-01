@@ -124,14 +124,15 @@ def process_matches_engine(pid: object) -> bool | None:
     ``None`` means the process may be alive but its command cannot be read,
     so the caller must not guess a terminal status or an exit code.
 
-    ``os.kill(pid, 0)`` is not used on Windows: that signal terminates the
-    process there.
+    On Windows an exited process can still be opened while a handle remains.
+    ``GetExitCodeProcess`` distinguishes that from ``STILL_ACTIVE``. ``os.kill``
+    is not used there: signal 0 terminates the process.
     """
 
     if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
         return False
     if os.name == "nt":
-        return _windows_process_alive(pid)
+        return _windows_process_matches_engine(pid)
     proc_root = Path("/proc") / str(pid)
     if proc_root.exists():
         return _linux_engine_alive(proc_root)
@@ -521,9 +522,7 @@ def _linux_engine_alive(proc_root: Path) -> bool | None:
     if not raw.strip(b"\x00"):
         return None
     parts = [part.decode("utf-8", errors="replace") for part in raw.split(b"\x00") if part]
-    if "football_ai" in parts and "run" in parts:
-        return True
-    return False
+    return _command_is_engine(parts)
 
 
 def _posix_alive_without_cmdline(pid: int) -> bool | None:
@@ -539,21 +538,167 @@ def _posix_alive_without_cmdline(pid: int) -> bool | None:
     return None
 
 
-def _windows_process_alive(pid: int) -> bool | None:
+# Windows reports this value from GetExitCodeProcess while the process is
+# still running. A real exit code of 259 cannot be told apart from it. The
+# engine exits 0 or 1, so that collision does not decide a job.
+_WINDOWS_STILL_ACTIVE = 259
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_PROCESS_COMMAND_LINE_INFORMATION = 60
+
+
+def _command_is_engine(parts: list[str]) -> bool:
+    """True when argv contains the module name and the ``run`` subcommand."""
+
+    return "football_ai" in parts and "run" in parts
+
+
+def _exit_code_is_still_running(code: int) -> bool:
+    """Whether a Windows exit code means the process has not exited."""
+
+    return code == _WINDOWS_STILL_ACTIVE
+
+
+def _command_line_from_process_buffer(raw: bytes, *, pointer_size: int, buffer_base: int) -> str | None:
+    """Read the UTF-16 command line from a ``ProcessCommandLineInformation`` buffer.
+
+    ``Buffer`` may be an offset from the start of ``raw`` (Windows 8.1 and
+    later) or an absolute address inside the buffer we allocated.
+    """
+
+    if pointer_size not in {4, 8}:
+        return None
+    pointer_at = 8 if pointer_size == 8 else 4
+    if len(raw) < pointer_at + pointer_size:
+        return None
+    length = int.from_bytes(raw[0:2], "little")
+    if length % 2 != 0:
+        return None
+    pointer = int.from_bytes(raw[pointer_at : pointer_at + pointer_size], "little")
+    header = pointer_at + pointer_size
+    if buffer_base <= pointer < buffer_base + len(raw):
+        start = pointer - buffer_base
+    elif pointer < len(raw):
+        start = pointer
+    else:
+        return None
+    # The text follows the UNICODE_STRING header. A pointer into the header
+    # itself is not a command line we can trust.
+    if start < header or length == 0:
+        return None
+    end = start + length
+    if end > len(raw):
+        return None
+    text = raw[start:end].decode("utf-16-le", errors="replace").rstrip("\x00")
+    return text or None
+
+
+def _windows_process_matches_engine(pid: int) -> bool | None:
+    """Windows half of :func:`process_matches_engine`.
+
+    Opening the process is not enough. After ``wait`` or ``kill`` the process
+    object can remain until every handle is closed, and ``OpenProcess`` still
+    succeeds. ``GetExitCodeProcess`` returns the real exit code in that case.
+    """
+
+    try:
+        return _windows_process_matches_engine_checked(pid)
+    except Exception:
+        return None
+
+
+def _windows_process_matches_engine_checked(pid: int) -> bool | None:
     import ctypes
+    from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    kernel32.CloseHandle.restype = ctypes.c_int
-    handle = kernel32.OpenProcess(0x1000, False, pid)
-    if handle:
-        kernel32.CloseHandle(handle)
-        return True
-    err = ctypes.get_last_error()
-    if err == 5:  # ERROR_ACCESS_DENIED: it exists, but the command line is hidden.
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        err = ctypes.get_last_error()
+        if err == 87:  # ERROR_INVALID_PARAMETER: no such process.
+            return False
         return None
-    if err == 87:  # ERROR_INVALID_PARAMETER: no such process.
-        return False
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return None
+        if not _exit_code_is_still_running(int(code.value)):
+            return False
+        argv = _windows_argv(handle)
+        if not argv:
+            return None
+        return _command_is_engine(argv)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _windows_argv(handle: object) -> list[str] | None:
+    import ctypes
+    from ctypes import wintypes
+
+    ntdll = ctypes.WinDLL("ntdll")
+    query = ntdll.NtQueryInformationProcess
+    query.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_uint,
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+        ctypes.POINTER(ctypes.c_ulong),
+    ]
+    query.restype = ctypes.c_ulong
+
+    # STATUS_INFO_LENGTH_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_BUFFER_OVERFLOW.
+    too_small = {0xC0000004, 0xC0000023, 0x80000005}
+    size = 512
+    for _ in range(8):
+        buf = ctypes.create_string_buffer(size)
+        returned = ctypes.c_ulong(0)
+        status = int(query(handle, _PROCESS_COMMAND_LINE_INFORMATION, buf, size, ctypes.byref(returned)))
+        status &= 0xFFFFFFFF
+        if status == 0:
+            text = _command_line_from_process_buffer(
+                buf.raw[:size],
+                pointer_size=ctypes.sizeof(ctypes.c_void_p),
+                buffer_base=ctypes.addressof(buf),
+            )
+            if text is None:
+                return None
+            return _split_windows_command_line(text)
+        if status not in too_small:
+            return None
+        needed = int(returned.value)
+        size = needed if needed > size else size * 2
+        if size > 1024 * 1024:
+            return None
     return None
+
+
+def _split_windows_command_line(command: str) -> list[str] | None:
+    import ctypes
+    from ctypes import wintypes
+
+    if command == "":
+        return []
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
+    kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel32.LocalFree.restype = wintypes.HLOCAL
+    argc = ctypes.c_int(0)
+    argv = shell32.CommandLineToArgvW(command, ctypes.byref(argc))
+    if not argv:
+        return None
+    try:
+        count = int(argc.value)
+        if count < 0:
+            return None
+        return [argv[index] for index in range(count)]
+    finally:
+        kernel32.LocalFree(ctypes.cast(argv, wintypes.HLOCAL))

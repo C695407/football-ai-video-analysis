@@ -33,6 +33,8 @@ ARTIFACT_FILENAMES: dict[str, str] = {
     "heatmaps": "heatmaps/index.json",
     "report": "report.json",
     "report_html": "report.html",
+    "quality_report": "quality_report.json",
+    "quality_report_html": "quality_report.html",
 }
 
 
@@ -52,6 +54,8 @@ class RunPaths:
     heatmaps: Path
     report_json: Path
     report_html: Path
+    quality_json: Path
+    quality_html: Path
 
     @classmethod
     def for_root(cls, root: Path) -> RunPaths:
@@ -68,6 +72,8 @@ class RunPaths:
             heatmaps=root / ARTIFACT_FILENAMES["heatmaps"],
             report_json=root / ARTIFACT_FILENAMES["report"],
             report_html=root / ARTIFACT_FILENAMES["report_html"],
+            quality_json=root / ARTIFACT_FILENAMES["quality_report"],
+            quality_html=root / ARTIFACT_FILENAMES["quality_report_html"],
         )
 
     def artifact_names(self) -> dict[str, str]:

@@ -163,6 +163,9 @@ def test_default_pipeline_runs_detect_track_and_jersey_ocr():
     from football_ai.report.stage import ReportStage
 
     assert isinstance(stages[5], ReportStage)
+    from football_ai.quality.stage import QualityStage
+
+    assert isinstance(stages[6], QualityStage)
 
 
 def test_plan_respects_window_stride_and_max_frames():
@@ -685,7 +688,9 @@ def test_detect_stage_streams_window_into_jsonl_and_manifest(monkeypatch, tmp_pa
     assert detect.metrics["annotated_video"] == ANNOTATED_VIDEO_NAME
     assert detect.metrics["elapsed_sec"] == detect.elapsed_sec
     assert "completed" in detect.message
-    assert [stage.status for stage in manifest.stages[1:]] == [STATUS_NOT_IMPLEMENTED] * 5
+    assert [stage.status for stage in manifest.stages[1:]] == [STATUS_NOT_IMPLEMENTED] * (
+        len(STAGE_NAMES) - 1
+    )
 
     on_disk = read_json(run_dir / "run_manifest.json")
     assert on_disk["stages"][0]["metrics"]["frames_processed"] == 4

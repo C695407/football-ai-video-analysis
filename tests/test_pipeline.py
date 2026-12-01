@@ -147,10 +147,21 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert manifest.stages[4].metrics["heatmaps_written"] >= 1
     assert manifest.stages[5].name == "report"
     assert manifest.stages[5].status == STATUS_SUCCEEDED
+    assert manifest.stages[6].name == "quality"
+    assert manifest.stages[6].status == STATUS_SUCCEEDED
     report_path = tmp_path / "run" / "report.json"
     html_path = tmp_path / "run" / "report.html"
+    quality_path = tmp_path / "run" / "quality_report.json"
+    quality_html = tmp_path / "run" / "quality_report.html"
     assert report_path.is_file()
     assert html_path.is_file()
+    assert quality_path.is_file()
+    assert quality_html.is_file()
+    quality = read_json(quality_path)
+    assert quality["overview"]["calibration_validity"]["shot"]["ratio"] is None
+    assert quality["overview"]["calibration_validity"]["frame"]["ratio"] is None
+    assert quality["overview"]["calibration_validity"]["point"]["ratio"] is None
+    assert quality["overview"]["jersey"]["average_confidence"] is None
     report = read_json(report_path)
     assert report["distance_unit"] == "m"
     assert report["speed_unit"] == "m/s"

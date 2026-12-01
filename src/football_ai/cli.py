@@ -8,14 +8,17 @@ import sys
 from pathlib import Path
 
 from football_ai.config import (
+    RunConfig,
     apply_cli_overrides,
     default_config,
     load_config,
     resolve_config_path,
     validate_config,
 )
-from football_ai.errors import FootballAIError
+from football_ai.errors import ConfigError, FootballAIError, QualityError
+from football_ai.io import read_json
 from football_ai.pipeline import execute_run
+from football_ai.quality.stage import build_quality_report, write_quality_reports
 from football_ai.schemas import RunManifest
 from football_ai.video.probe import format_metadata_text, probe_video
 
@@ -29,7 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
             "The detect stage loads a model only when stages.detect is true and the ml extra is installed. "
             "The track stage associates detections within a shot and across camera cuts. "
             "The jersey OCR stage votes shirt numbers when the ocr extra is installed. "
-            "The report stage writes report.json and report.html from the run directory."
+            "The report stage writes report.json and report.html from the run directory. "
+            "The quality stage then writes quality_report.json and quality_report.html. "
+            "football-ai quality rebuilds those two files from a finished run directory."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -125,6 +130,30 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["auto", "cpu", "cuda"],
         help="Inference device. Overrides runtime.device. auto uses CUDA when available, else CPU.",
     )
+
+    quality = subparsers.add_parser(
+        "quality",
+        help="Write quality_report.json and quality_report.html from an existing run directory.",
+    )
+    quality.add_argument(
+        "--run-dir",
+        required=True,
+        help=(
+            "Existing analysis directory that already contains report.json, tracks.jsonl, "
+            "identities.json, calibration.json, metrics_summary.json, and video_meta.json. "
+            "Detection, tracking, calibration, metrics, and the match report are not run again."
+        ),
+    )
+    quality.add_argument(
+        "--config",
+        default=None,
+        help=(
+            "Optional YAML config. Used only for calibration.project_ball and "
+            "quality.short_visible_track_sec. When omitted, the manifest config_path is used "
+            "if that file still exists; otherwise ball projection defaults to true and the "
+            "visible-duration warning stays off."
+        ),
+    )
     return parser
 
 
@@ -138,6 +167,8 @@ def main(argv: list[str] | None = None) -> None:
             code = command_probe(args)
         elif args.command == "run":
             code = command_run(args)
+        elif args.command == "quality":
+            code = command_quality(args)
         else:
             parser.error(f"Unknown command {args.command!r}.")
             return
@@ -175,6 +206,86 @@ def command_run(args: argparse.Namespace) -> int:
     manifest = execute_run(config, run_dir=run_dir, config_path=config_path)
     print(format_run_summary(manifest))
     return 0
+
+
+def command_quality(args: argparse.Namespace) -> int:
+    """Write the two quality files for a run that has already finished."""
+
+    run_dir = Path(args.run_dir)
+    if not run_dir.is_dir():
+        raise QualityError(
+            f"Run directory not found: {run_dir}. "
+            "Pass the existing analysis folder with --run-dir."
+        )
+    project_ball, short_visible = _quality_settings(args, run_dir)
+    payload = build_quality_report(
+        run_dir,
+        project_ball=project_ball,
+        short_visible_track_sec=short_visible,
+    )
+    json_path, html_path = write_quality_reports(run_dir, payload)
+    print(format_quality_summary(payload, json_path, html_path))
+    return 0
+
+
+def _quality_settings(args: argparse.Namespace, run_dir: Path) -> tuple[bool, float | None]:
+    config = _load_quality_config(args, run_dir)
+    if config is None:
+        return True, None
+    return config.calibration.project_ball, config.quality.short_visible_track_sec
+
+
+def _load_quality_config(args: argparse.Namespace, run_dir: Path) -> RunConfig | None:
+    if args.config:
+        return load_config(args.config)
+    manifest_path = run_dir / "run_manifest.json"
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = read_json(manifest_path)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    config_path = manifest.get("config_path")
+    if not isinstance(config_path, str) or not config_path.strip():
+        return None
+    candidate = Path(config_path)
+    if not candidate.is_file():
+        return None
+    try:
+        return load_config(candidate)
+    except ConfigError:
+        return None
+
+
+def format_quality_summary(payload: dict[str, object], json_path: Path, html_path: Path) -> str:
+    overview = payload["overview"]
+    validity = overview["calibration_validity"]
+    jersey = overview["jersey"]
+    lines = [
+        f"run_id: {payload['run_id']}",
+        f"quality_json: {json_path}",
+        f"quality_html: {html_path}",
+        (
+            "calibration: "
+            f"shot={_ratio_text(validity['shot'])} "
+            f"frame={_ratio_text(validity['frame'])} "
+            f"point={_ratio_text(validity['point'])}"
+        ),
+        f"jersey: backend={jersey.get('backend_used')} status={jersey.get('status')}",
+        f"warnings: {len(payload['warnings'])}",
+        "note: ratios are null when the denominator is 0. Unknown jersey confidence stays null.",
+        "note: report.json, tracks.jsonl, identities.json, and calibration.json were not rewritten.",
+    ]
+    return "\n".join(lines)
+
+
+def _ratio_text(block: dict[str, object]) -> str:
+    ratio = block.get("ratio")
+    if ratio is None:
+        return "null"
+    return str(ratio)
 
 
 def format_run_summary(manifest: RunManifest) -> str:
@@ -256,6 +367,15 @@ def format_run_summary(manifest: RunManifest) -> str:
                 f"points_left_null={metrics.get('points_left_null')} "
                 f"speed_cautions={metrics.get('speed_cautions')}"
             )
+        elif stage.name == "quality" and "warnings" in metrics:
+            lines.append(
+                "    "
+                f"shots={metrics.get('shots')} "
+                f"shot_ratio={metrics.get('shot_validity_ratio')} "
+                f"frame_ratio={metrics.get('frame_validity_ratio')} "
+                f"point_ratio={metrics.get('point_validity_ratio')} "
+                f"warnings={metrics.get('warnings')}"
+            )
     lines.append("note: not_implemented means the stage is enabled and reserved for a later phase.")
     lines.append("note: detect status succeeded means player and ball detection completed.")
     lines.append(
@@ -274,6 +394,10 @@ def format_run_summary(manifest: RunManifest) -> str:
     lines.append(
         "note: report status succeeded means report.json and report.html were written. "
         "A player with no calibrated path keeps distance, speed, and sprint fields empty."
+    )
+    lines.append(
+        "note: quality status succeeded means quality_report.json and quality_report.html were written. "
+        "Existing match artifacts are not rewritten. A ratio stays null when its denominator is 0."
     )
     return "\n".join(lines)
 

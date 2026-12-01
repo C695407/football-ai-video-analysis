@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">查看分析进度、日志和失败原因。这里只列出从分析工作台启动的分析。刷新页面会在子进程退出后更新任务记录，不会改写轨迹、报告、质量、导出或视频文件。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code></p>
+<p class="hint">比赛结果、数据质量和数据导出仍是即将推出。这个页面不能下载文件，也不能打开热力图。</p>
+{% if jobs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>运行</th>
+        <th>视频</th>
+        <th>状态</th>
+        <th>开始</th>
+        <th>结束</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for job in jobs %}
+      <tr>
+        <td><a class="name" href="{{ job.href }}" data-job="{{ job.run_id }}">{{ job.run_id }}</a></td>
+        <td data-video="{{ job.video_filename }}">{{ job.video_filename }}</td>
+        <td>
+          <span class="pill {{ job.status_kind }}" data-status="{{ job.status }}">{{ job.status_label }}</span>
+          {% if job.error_brief %}<span class="sub">{{ job.error_brief }}</span>{% endif %}
+        </td>
+        <td>{{ job.started_at }}</td>
+        <td>{{ job.finished_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<section class="panel empty">
+  <h2>还没有任务</h2>
+  <p>在分析工作台填写本机视频路径并启动之后，任务会出现在这里。本页不会启动分析。</p>
+  <div class="actions"><a class="button" href="/analyze">打开分析工作台</a></div>
+</section>
+{% endif %}
+{% endblock %}

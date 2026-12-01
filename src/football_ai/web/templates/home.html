@@ -10,6 +10,7 @@
 <div class="actions">
   <a class="button" href="/library">打开比赛库</a>
   <a class="button quiet" href="/analyze">打开分析工作台</a>
+  <a class="button quiet" href="/jobs">查看任务</a>
 </div>
 {% if problem == "missing" %}
 <section class="panel">
@@ -49,7 +50,8 @@
   <ul>
     <li>首页和比赛库只读取工作区里已经写好的运行目录。浏览它们不会改写分析结果。</li>
     <li>分析工作台可以选择本机视频路径，填写引擎已有的参数，并启动 <code>football-ai run</code>。视频不会通过浏览器上传。</li>
-    <li>任务、比赛结果、数据质量、数据导出和俱乐部仍标着即将推出。这些页面不能看进度，也不能下载文件。</li>
+    <li>任务页列出分析工作台启动的分析，显示进度、日志和失败原因。打开任务或比赛库不会改写分析结果。</li>
+    <li>比赛结果、数据质量、数据导出和俱乐部仍标着即将推出。这些页面不能下载文件。</li>
     <li>命令行仍然可用：<code>football-ai run</code>、<code>football-ai quality</code>、<code>football-ai export-tracks</code>。</li>
   </ul>
 </section>

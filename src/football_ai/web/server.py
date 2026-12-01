@@ -3,6 +3,7 @@
 Starlette and Jinja2 are imported here, not from the analysis pipeline.
 The match library lists finished runs and does not rewrite artifacts.
 The analysis page starts the existing CLI and does not accept a video upload.
+The jobs page shows progress, the log, and failures for those starts.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from football_ai.web.discovery import (
     video_fps_label,
     window_label,
 )
+from football_ai.web.jobs import job_detail, list_job_views, record_process_exit
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
     BrowseView,
@@ -47,7 +49,7 @@ NAV: tuple[dict[str, object], ...] = (
     {"key": "home", "href": "/", "label": "首页", "later": False},
     {"key": "library", "href": "/library", "label": "比赛库", "later": False},
     {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": False},
-    {"key": "jobs", "href": "/jobs", "label": "任务", "later": True},
+    {"key": "jobs", "href": "/jobs", "label": "任务", "later": False},
     {"key": "results", "href": "/results", "label": "比赛结果", "later": True},
     {"key": "quality", "href": "/quality", "label": "数据质量", "later": True},
     {"key": "export", "href": "/export", "label": "数据导出", "later": True},
@@ -55,11 +57,6 @@ NAV: tuple[dict[str, object], ...] = (
 )
 
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "jobs": {
-        "title": "任务",
-        "eyebrow": "即将推出",
-        "lead": "查看分析进度、日志和失败原因。",
-    },
     "results": {
         "title": "比赛结果",
         "eyebrow": "即将推出",
@@ -215,7 +212,9 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
                 f"分析进程已启动（运行编号 {launch.run_id}，输出目录 {launch.output_dir}），"
                 f"但没能写下启动记录。（{exc}）"
             )
+            _watch_job(engine, root, launch.run_id)
             return show_analyze(request, values, (message,), status_code=400)
+        _watch_job(engine, root, launch.run_id)
         location = "/analyze/started?id=" + quote(launch.run_id, safe="")
         return RedirectResponse(location, status_code=303)
 
@@ -233,13 +232,55 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
                 detail="没有找到这次启动记录。回到分析工作台可以重新填写。",
             )
         job = started_view(payload)
-        title = "分析已启动" if job["started"] else "未能启动"
+        if job["status"] == "succeeded":
+            title = "分析已完成"
+        elif job["status"] == "failed":
+            title = "分析失败"
+        elif job["started"]:
+            title = "分析已启动"
+        else:
+            title = "未能启动"
         return render(
             request,
             "started.html",
             "analyze",
             title=title,
             eyebrow="本机",
+            workspace=str(root),
+            job=job,
+        )
+
+    async def jobs_page(request: Request):
+        return render(
+            request,
+            "jobs.html",
+            "jobs",
+            title="任务",
+            eyebrow="本机",
+            workspace=str(root),
+            jobs=list_job_views(root, engine),
+        )
+
+    async def job_page(request: Request):
+        job = job_detail(root, engine, request.query_params.get("id"))
+        if job is None:
+            return render(
+                request,
+                "not_found.html",
+                "jobs",
+                status_code=404,
+                title="没有这个任务",
+                eyebrow="404",
+                missing_run=False,
+                detail="没有找到这个任务。任务列表只包含从分析工作台启动的分析。",
+            )
+        title = job["run_id"] if isinstance(job.get("run_id"), str) else "任务"
+        return render(
+            request,
+            "job.html",
+            "jobs",
+            title=title,
+            eyebrow="任务",
             workspace=str(root),
             job=job,
         )
@@ -270,7 +311,8 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         Route("/library/view", run_detail),
         Route("/analyze", analyze, methods=["GET", "POST"]),
         Route("/analyze/started", analyze_started),
-        Route("/jobs", placeholder("jobs")),
+        Route("/jobs", jobs_page),
+        Route("/jobs/view", job_page),
         Route("/results", placeholder("results")),
         Route("/quality", placeholder("quality")),
         Route("/export", placeholder("export")),
@@ -315,6 +357,15 @@ async def _read_post(request) -> dict[str, str] | None | str:
     except UnicodeError:
         return None
     return fields_from_urlencoded(text)
+
+
+def _watch_job(engine: object, workspace: Path, run_id: str) -> None:
+    """Reap a started child once its record exists. A missing record is left alone."""
+
+    watch = getattr(engine, "watch", None)
+    if not callable(watch):
+        return
+    watch(run_id, lambda watched_id, code: record_process_exit(workspace, watched_id, code))
 
 
 def _record_error(workspace: Path, launch, message: str) -> None:

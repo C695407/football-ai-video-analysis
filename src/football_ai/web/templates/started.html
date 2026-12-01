@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
-{% if job.started %}
-<p class="lede">分析引擎已在这台电脑上启动。浏览器没有上传视频。进度、日志和失败原因还没有接到任务页。</p>
+{% if job.status == "succeeded" %}
+<p class="lede">分析进程已经结束。任务页有日志。比赛结果、数据质量和导出还不能在这里打开。</p>
+{% elif job.status == "failed" %}
+<p class="lede">分析进程已经退出。失败原因和日志在任务页。</p>
+{% elif job.started %}
+<p class="lede">分析引擎已在这台电脑上启动。浏览器没有上传视频。进度、日志和失败原因在任务页。</p>
 {% else %}
 <p class="lede">分析引擎没有启动。</p>
+{% endif %}
 {% if job.error %}
 <section class="alert" role="alert"><p>{{ job.error }}</p></section>
-{% endif %}
 {% endif %}
 <section class="facts">
   <article class="card fact"><span>运行编号</span><strong data-field="run_id">{{ job.run_id }}</strong></article>
@@ -32,7 +36,10 @@
   {% endif %}
 </section>
 <div class="actions">
-  <a class="button" href="/library">打开比赛库</a>
+  {% if job.jobs_href %}
+  <a class="button" href="{{ job.jobs_href }}">查看任务</a>
+  {% endif %}
+  <a class="button quiet" href="/library">打开比赛库</a>
   <a class="button quiet" href="/analyze">再填一次</a>
 </div>
 {% endblock %}

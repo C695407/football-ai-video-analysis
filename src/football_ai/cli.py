@@ -374,6 +374,7 @@ def command_web(args: argparse.Namespace) -> int:
     print("note: the browser is only the UI. Analysis still runs on this computer.")
     print("note: the match library reads run directories under the workspace. It does not start a run.")
     print("note: /analyze starts football-ai run on this computer and does not upload the video.")
+    print("note: /jobs shows progress, the log, and failures for analyses started from /analyze.")
     if not host_is_loopback(host):
         print("note: the default bind is 127.0.0.1. This host was set explicitly.")
     server.serve_local_site(workspace, host, port)

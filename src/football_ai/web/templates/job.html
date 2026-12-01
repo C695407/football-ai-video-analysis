@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block content %}
+{% if job.status == "succeeded" %}
+<p class="lede">分析进程已结束。比赛库会在运行目录里有 run_manifest.json 时列出它。这里不打开热力图，也不能下载导出文件。</p>
+{% elif job.status == "failed" %}
+<p class="lede">分析没有跑完。下面是失败原因和日志末尾。</p>
+{% elif job.status == "error" %}
+<p class="lede">分析进程没有启动。</p>
+{% else %}
+<p class="lede">分析进程仍在这台电脑上运行。刷新本页可以更新进度和日志。</p>
+{% endif %}
+<p class="workspace">工作区 <code>{{ workspace }}</code></p>
+{% if job.error %}
+<section class="alert" role="alert">
+  <strong>失败原因</strong>
+  <p data-failure>{{ job.error }}</p>
+</section>
+{% endif %}
+<section class="facts">
+  <article class="card fact"><span>运行编号</span><strong data-field="run_id">{{ job.run_id }}</strong></article>
+  <article class="card fact"><span>视频文件</span><strong data-field="video">{{ job.video_filename }}</strong></article>
+  <article class="card fact"><span>状态</span><strong data-field="status">{{ job.status_label }}</strong></article>
+  <article class="card fact"><span>结束</span><strong data-field="finished">{{ job.finished_at }}</strong></article>
+</section>
+<div class="split">
+  <section class="panel">
+    <h2>进度</h2>
+    {% if job.directory_state == "missing" %}
+    <p>运行目录还没有出现。引擎开始写文件之后，这里会列出已经出现的文件。</p>
+    {% elif job.directory_state == "unknown" %}
+    <p>输出目录未知，无法查看进度文件。</p>
+    {% elif job.directory_state == "not_directory" %}
+    <p>输出路径不是文件夹，无法查看进度文件。</p>
+    {% elif job.directory_state == "unreadable" %}
+    <p>无法查看运行目录。</p>
+    {% else %}
+    <table>
+      <tbody>
+        {% for item in job.progress %}
+        <tr>
+          <td><code>{{ item.name }}</code></td>
+          <td><span class="pill {{ item.kind }}" data-progress="{{ item.name }}">{{ item.label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <p class="hint">这些标记只表示文件在不在。打开本页不会改写它们。</p>
+  </section>
+  <section class="panel">
+    <h2>阶段</h2>
+    {% if job.stages %}
+    <table>
+      <thead><tr><th>阶段</th><th>状态</th></tr></thead>
+      <tbody>
+        {% for stage in job.stages %}
+        <tr><td>{{ stage.name }}</td><td data-stage="{{ stage.name }}">{{ stage.status }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% elif job.manifest_state == "unreadable" %}
+    <p>run_manifest.json 无法读取。</p>
+    {% else %}
+    <p>还没有可读的阶段记录。引擎写完 run_manifest.json 之后才会出现。</p>
+    {% endif %}
+  </section>
+</div>
+<section class="panel">
+  <h2>交给引擎的参数</h2>
+  <p class="hint">留空的项目保持为空，没有改写成 0。</p>
+  <div class="facts">
+    <article class="card fact"><span>起点</span><strong data-field="start">{{ job.start }}</strong></article>
+    <article class="card fact"><span>时长</span><strong data-field="duration">{{ job.duration }}</strong></article>
+    <article class="card fact"><span>最大帧数</span><strong data-field="max_frames">{{ job.max_frames }}</strong></article>
+    <article class="card fact"><span>抽帧间隔</span><strong data-field="frame_stride">{{ job.frame_stride }}</strong></article>
+  </div>
+  <p class="workspace">输出目录 <code data-field="output_dir">{{ job.output_dir }}</code></p>
+  {% if job.pid is not none %}
+  <p class="workspace">进程号 <code data-field="pid">{{ job.pid }}</code></p>
+  {% endif %}
+  {% if job.exit_code is not none %}
+  <p class="workspace">退出码 <code data-field="exit_code">{{ job.exit_code }}</code></p>
+  {% else %}
+  <p class="workspace">退出码还没有记录。</p>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>日志</h2>
+  {% if job.log_missing %}
+  <p>还没有日志。</p>
+  {% elif not job.log %}
+  <p>日志是空的。</p>
+  {% else %}
+  {% if job.log_truncated %}
+  <p>只显示日志末尾。</p>
+  {% endif %}
+  <p class="hint">日志来自本机引擎的标准输出，可能包含你填写的路径。</p>
+  <pre class="log" data-log>{{ job.log }}</pre>
+  {% endif %}
+</section>
+<div class="actions">
+  <a class="button" href="{{ job.href }}">刷新</a>
+  <a class="button quiet" href="/jobs">返回任务列表</a>
+  <a class="button quiet" href="/library">打开比赛库</a>
+</div>
+{% endblock %}

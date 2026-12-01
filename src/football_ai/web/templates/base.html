@@ -115,8 +115,9 @@
     .sub { display: block; margin-top: 3px; color: var(--soft); font-size: 12px; font-weight: 400; }
     .pill {
       display: inline-block; border-radius: 999px; padding: 3px 8px; font-size: 12px; font-weight: 700;
-      background: #eef0ec; color: #526056;
+      background: #eef0ec; color: #526056; white-space: nowrap;
     }
+    .actions .button { white-space: nowrap; }
     .pill.ok { background: var(--green-wash); color: var(--green-deep); }
     .pill.part { background: var(--gold-wash); color: var(--gold-ink); }
     .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }

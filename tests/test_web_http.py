@@ -111,7 +111,9 @@ def test_library_lists_a_fake_run_without_inventing_a_sample_rate(tmp_path: Path
     assert ">50<" in detail.text
     assert "已完成" in detail.text
     assert "即将推出" in detail.text
-    assert "不能下载" in detail.text
+    assert "不能播放标注视频" in detail.text
+    assert "打开质量报告" in detail.text
+    assert "standard_tracks.csv" in detail.text
     assert "<form" not in detail.text.lower()
     assert "alpha" in home.text
     assert 'data-stat="runs">2<' in home.text
@@ -161,7 +163,11 @@ def test_browsing_does_not_rewrite_run_files(tmp_path: Path):
         assert client.get("/library").status_code == 200
         assert client.get("/library/view", params={"path": "alpha"}).status_code == 200
         assert client.get("/quality").status_code == 200
+        assert client.get("/quality/view", params={"path": "alpha"}).status_code == 200
         assert client.get("/export").status_code == 200
+        downloaded = client.get("/files", params={"path": "alpha", "name": "standard_tracks.csv"})
+        assert downloaded.status_code == 200
+        assert downloaded.content == (run_dir / "standard_tracks.csv").read_bytes()
     after = {name: (run_dir / name).read_bytes() for name in before}
     assert after == before
 
@@ -171,8 +177,6 @@ def test_later_sections_are_placeholders(tmp_path: Path):
         "/analyze": "选择一部转播视频",
         "/jobs": "查看分析进度",
         "/results": "球场轨迹",
-        "/quality": "质量报告",
-        "/export": "下载 JSONL、CSV 和元数据",
         "/clubs": "俱乐部、球队和名单",
     }
     with _client(tmp_path) as client:
@@ -183,3 +187,76 @@ def test_later_sections_are_placeholders(tmp_path: Path):
             assert lead in page.text
             assert "<form" not in page.text.lower()
             assert "开始分析" not in page.text
+
+
+def test_quality_page_copies_ratios_and_keeps_nulls_unknown(tmp_path: Path):
+    run_dir = tmp_path / "alpha"
+    _write(run_dir / "run_manifest.json", {"run_id": "alpha", "video_path": "broadcast-alpha.mp4"})
+    _write(
+        run_dir / "quality_report.json",
+        {
+            "run_id": "alpha",
+            "overview": {
+                "calibration_validity": {
+                    "shot": {"numerator": 1, "denominator": 2, "ratio": 0.5},
+                    "frame": {"numerator": 0, "denominator": 4, "ratio": 0.0},
+                    "point": {"numerator": None, "denominator": 0, "ratio": None},
+                },
+                "jersey": {"status": "not_run", "backend_used": "noop", "average_confidence": None},
+            },
+            "warnings": [{"type": "jersey_unknown", "player_key": "home-7"}],
+        },
+    )
+    (run_dir / "quality_report.html").write_text("<p>quality-sentinel</p>\n", encoding="utf-8")
+    before = (run_dir / "quality_report.json").read_bytes()
+    with _client(tmp_path) as client:
+        listing = client.get("/quality")
+        page = client.get("/quality/view", params={"path": "alpha"})
+        html = client.get("/files", params={"path": "alpha", "name": "quality_report.html"})
+        missing = client.get("/quality/view", params={"path": "../secret"})
+    assert listing.status_code == 200
+    assert "不会补写" in listing.text or "不重新计算" in listing.text
+    assert page.status_code == 200
+    assert 'data-ratio="标定有效率（镜头）">0.5<' in page.text
+    assert 'data-ratio="标定有效率（帧）">0<' in page.text
+    assert 'data-ratio="标定有效率（点）">未知<' in page.text
+    assert "平均置信度 0" not in page.text
+    assert "置信度未知" in page.text
+    assert "号码未知" in page.text
+    assert "球员 home-7" in page.text
+    assert "不合成一个总分" in page.text
+    assert "quality-sentinel" not in page.text
+    assert html.status_code == 200
+    assert html.content == b"<p>quality-sentinel</p>\n"
+    assert "inline" in html.headers["content-disposition"]
+    assert missing.status_code == 404
+    assert "secret" not in missing.text
+    assert (run_dir / "quality_report.json").read_bytes() == before
+
+
+def test_export_downloads_existing_tracks_and_refuses_other_files(tmp_path: Path):
+    run_dir = tmp_path / "alpha"
+    _write(run_dir / "run_manifest.json", {"run_id": "alpha"})
+    body = b"frame,x\n1,\n"
+    (run_dir / "standard_tracks.csv").write_bytes(body)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret-bytes", encoding="utf-8")
+    (run_dir / "standard_tracks.jsonl").symlink_to(outside)
+    with _client(tmp_path) as client:
+        page = client.get("/export")
+        csv_file = client.get("/files", params={"path": "alpha", "name": "standard_tracks.csv"})
+        linked = client.get("/files", params={"path": "alpha", "name": "standard_tracks.jsonl"})
+        report = client.get("/files", params={"path": "alpha", "name": "report.json"})
+        escaped = client.get("/files", params={"path": "alpha", "name": "../secret.txt"})
+    assert page.status_code == 200
+    assert "未导出" in page.text or "未生成" in page.text
+    assert "10 FPS" not in page.text
+    assert "采样率 0" not in page.text
+    assert csv_file.status_code == 200
+    assert csv_file.content == body
+    assert "attachment" in csv_file.headers["content-disposition"]
+    assert linked.status_code == 404
+    assert b"secret-bytes" not in linked.content
+    assert report.status_code == 404
+    assert escaped.status_code == 404
+    assert outside.read_text(encoding="utf-8") == "secret-bytes"

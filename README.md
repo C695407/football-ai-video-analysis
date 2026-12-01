@@ -45,7 +45,7 @@
 - `football-ai quality --run-dir <已有运行目录>`：只根据目录里已有的 JSON 补写两份质量文件
 - `export_tracks`：写出 `standard_tracks.jsonl`、`standard_tracks_meta.json` 和 `standard_tracks.csv`。`stages.export_tracks: false` 时这一阶段记为 `skipped`
 - `football-ai export-tracks --run-dir <已有运行目录>`：只根据目录里已有的 JSON 补写三份标准轨迹文件。`--match-id` 可选
-- `football-ai web`：在这台电脑上打开本机工作台。浏览器只是界面，用来看首页、导航和比赛库。分析工作台、任务、结果、质量、导出和俱乐部在页面上标为即将推出
+- `football-ai web`：在这台电脑上打开本机工作台。浏览器只是界面，用来看首页、比赛库、已有的质量报告和标准轨迹文件。分析工作台、任务、比赛结果和俱乐部在页面上标为即将推出
 - `extract_clip`：用 ffmpeg 剪切时间窗，不修改源视频
 
 ## 环境
@@ -180,7 +180,9 @@ python -m football_ai web --workspace <运行目录的父文件夹>
 
 工作区是空的、目录不存在，或还没有任何运行时，比赛库有单独的空状态。刷新页面会重新扫描。
 
-导航里的分析工作台、任务、比赛结果、数据质量、数据导出和俱乐部会打开，但标题下写着「即将推出」。这些页面不能选视频、不能看进度、不能打开热力图，也不能下载文件。
+数据质量页读取已经写好的 `quality_report.json`，按文件里的分子、分母和比值显示，不重新计算，也不合成总分。`quality_report.html` 可以在浏览器里打开，内容就是运行目录里的那一份。数据导出页只提供已经存在的 `standard_tracks.jsonl`、`standard_tracks_meta.json` 和 `standard_tracks.csv` 下载。缺文件显示未生成，页面不会调用 `football-ai quality` 或 `football-ai export-tracks`。
+
+导航里的分析工作台、任务、比赛结果和俱乐部会打开，但标题下写着「即将推出」。这些页面不能选视频、不能看进度，也不能打开热力图或播放标注视频。
 
 ## 运行目录
 

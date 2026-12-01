@@ -44,9 +44,24 @@
     <p>版本 {{ run.version }}。文件名来自清单里的 video_path，页面不显示完整路径。</p>
   </section>
 </div>
+{% if run.has_openable %}
+<section class="panel">
+  <h2>已有的质量和轨迹</h2>
+  <div class="actions">
+    {% if run.quality_href %}<a class="button" href="{{ run.quality_href }}">打开质量报告</a>{% endif %}
+    {% for item in run.quality_files %}
+    <a class="button quiet" href="{{ item.href }}">{{ item.label }}</a>
+    {% endfor %}
+    {% for item in run.export_files if item.href %}
+    <a class="button quiet" href="{{ item.href }}">{{ item.label }}</a>
+    {% endfor %}
+  </div>
+  <p>这些链接只读取已经写好的文件。没有按钮的文件就是还没生成。</p>
+</section>
+{% endif %}
 <section class="panel">
   <span class="soon">即将推出</span>
-  <h2>结果、质量和导出还不能在这里打开</h2>
-  <p>比赛结果、数据质量和数据导出还没有接到这个网站。文件如果已经在运行目录里，仍只留在磁盘上。这里不能播放标注视频，也不能下载 JSONL 或 CSV。</p>
+  <h2>比赛结果还不能在这里打开</h2>
+  <p>热力图和标注视频仍只留在磁盘上。这里不能播放标注视频，也不会启动分析。</p>
 </section>
 {% endblock %}

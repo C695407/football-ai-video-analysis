@@ -394,7 +394,8 @@ def _load_run(root: Path, run_dir: Path) -> RunRecord:
 def _artifact_flags(run_dir: Path) -> ArtifactFlags:
     def present(name: str) -> bool:
         try:
-            return (run_dir / name).is_file()
+            path = run_dir / name
+            return path.is_file() and not path.is_symlink()
         except OSError:
             return False
 

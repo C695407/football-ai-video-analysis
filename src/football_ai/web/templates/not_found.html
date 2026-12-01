@@ -1,9 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="panel">
-  {% if missing_run %}
+  {% if missing_kind == "run" %}
   <h2>没有这场运行</h2>
   <p>比赛库里没有这个目录。回到比赛库查看当前工作区里扫到的运行。</p>
+  {% elif missing_kind == "file" %}
+  <h2>没有这个文件</h2>
+  <p>这份产物不在运行目录里，或者不是允许打开的文件。页面不会到工作区外面去找。</p>
   {% else %}
   <h2>没有这个页面</h2>
   <p>地址不在本机工作台里。</p>

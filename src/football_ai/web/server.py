@@ -4,6 +4,8 @@ Starlette and Jinja2 are imported here, not from the analysis pipeline.
 The match library lists finished runs and does not rewrite artifacts.
 The analysis page starts the existing CLI and does not accept a video upload.
 The jobs page shows progress, the log, and failures for those starts.
+The results page reads tracks, physical data, heatmaps, and an annotated
+video when one was already written. It does not rewrite a run directory.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from urllib.parse import quote
 
 from football_ai.errors import MissingWebDependencyError
 from football_ai.web.discovery import (
+    ArtifactFlags,
     RunRecord,
     WorkspaceScan,
     discover_runs,
@@ -26,6 +29,15 @@ from football_ai.web.discovery import (
     window_label,
 )
 from football_ai.web.jobs import job_detail, list_job_views, record_process_exit
+from football_ai.web.results import (
+    has_result_artifacts,
+    load_result,
+    media_type_for,
+    resolve_media,
+    results_href,
+    results_link_for_directory,
+    run_directory,
+)
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
     BrowseView,
@@ -50,18 +62,13 @@ NAV: tuple[dict[str, object], ...] = (
     {"key": "library", "href": "/library", "label": "比赛库", "later": False},
     {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": False},
     {"key": "jobs", "href": "/jobs", "label": "任务", "later": False},
-    {"key": "results", "href": "/results", "label": "比赛结果", "later": True},
+    {"key": "results", "href": "/results", "label": "比赛结果", "later": False},
     {"key": "quality", "href": "/quality", "label": "数据质量", "later": True},
     {"key": "export", "href": "/export", "label": "数据导出", "later": True},
     {"key": "clubs", "href": "/clubs", "label": "俱乐部", "later": True},
 )
 
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "results": {
-        "title": "比赛结果",
-        "eyebrow": "即将推出",
-        "lead": "查看球场轨迹、跑动数据、热力图和标注视频。",
-    },
     "quality": {
         "title": "数据质量",
         "eyebrow": "即将推出",
@@ -240,6 +247,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             title = "分析已启动"
         else:
             title = "未能启动"
+        scan = discover_runs(root)
         return render(
             request,
             "started.html",
@@ -248,9 +256,16 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             eyebrow="本机",
             workspace=str(root),
             job=job,
+            results_href=results_link_for_directory(scan, job.get("output_dir")),
         )
 
     async def jobs_page(request: Request):
+        scan = discover_runs(root)
+        jobs = []
+        for job in list_job_views(root, engine):
+            row = dict(job)
+            row["results_href"] = results_link_for_directory(scan, job.get("output_dir"))
+            jobs.append(row)
         return render(
             request,
             "jobs.html",
@@ -258,7 +273,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             title="任务",
             eyebrow="本机",
             workspace=str(root),
-            jobs=list_job_views(root, engine),
+            jobs=jobs,
         )
 
     async def job_page(request: Request):
@@ -275,6 +290,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
                 detail="没有找到这个任务。任务列表只包含从分析工作台启动的分析。",
             )
         title = job["run_id"] if isinstance(job.get("run_id"), str) else "任务"
+        scan = discover_runs(root)
         return render(
             request,
             "job.html",
@@ -283,7 +299,61 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             eyebrow="任务",
             workspace=str(root),
             job=job,
+            results_href=results_link_for_directory(scan, job.get("output_dir")),
         )
+
+    async def results_page(request: Request):
+        scan = discover_runs(root)
+        return render(
+            request,
+            "results.html",
+            "results",
+            title="比赛结果",
+            eyebrow="本机",
+            workspace=str(scan.root),
+            problem=_problem(scan),
+            runs=[_result_row(run) for run in scan.runs],
+        )
+
+    async def results_detail(request: Request):
+        scan = discover_runs(root)
+        run = find_run(scan, request.query_params.get("path"))
+        if run is None:
+            raise HTTPException(status_code=404)
+        directory = run_directory(scan, run.relative_path)
+        if directory is None:
+            raise HTTPException(status_code=404)
+        selected = request.query_params.get("video")
+        loaded = load_result(
+            directory,
+            relative_path=run.relative_path,
+            video=selected if isinstance(selected, str) else None,
+        )
+        return render(
+            request,
+            "result.html",
+            "results",
+            title=run.run_id or "比赛结果",
+            eyebrow="比赛结果",
+            workspace=str(scan.root),
+            run=run_view(run),
+            result=loaded,
+        )
+
+    async def results_media(request: Request):
+        from starlette.responses import FileResponse
+
+        scan = discover_runs(root)
+        run = find_run(scan, request.query_params.get("path"))
+        if run is None:
+            raise HTTPException(status_code=404)
+        directory = run_directory(scan, run.relative_path)
+        if directory is None:
+            raise HTTPException(status_code=404)
+        target = resolve_media(directory, request.query_params.get("name"))
+        if target is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(target, media_type=media_type_for(target))
 
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
@@ -294,15 +364,25 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         return endpoint
 
     async def not_found(request: Request, exc: HTTPException):
-        missing_run = request.url.path.rstrip("/") == "/library/view"
+        path = request.url.path.rstrip("/")
+        missing_run = path in {"/library/view", "/results/view"}
+        detail = None
+        if path == "/results/media":
+            title = "没有这个文件"
+            detail = "这个地址只能打开运行目录里已经写好的热力图或标注视频。"
+        elif missing_run:
+            title = "没有这场运行"
+        else:
+            title = "没有这个页面"
         return render(
             request,
             "not_found.html",
             "",
             status_code=exc.status_code,
-            title="没有这场运行" if missing_run else "没有这个页面",
+            title=title,
             eyebrow="404",
             missing_run=missing_run,
+            detail=detail,
         )
 
     routes = [
@@ -313,7 +393,9 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         Route("/analyze/started", analyze_started),
         Route("/jobs", jobs_page),
         Route("/jobs/view", job_page),
-        Route("/results", placeholder("results")),
+        Route("/results", results_page),
+        Route("/results/view", results_detail),
+        Route("/results/media", results_media),
         Route("/quality", placeholder("quality")),
         Route("/export", placeholder("export")),
         Route("/clubs", placeholder("clubs")),
@@ -436,7 +518,26 @@ def run_view(run: RunRecord) -> dict[str, object]:
             for name, present in checklist
         ],
         "annotated": list(flags.annotated),
+        "results_href": results_href(run.relative_path) if has_result_artifacts(flags) else None,
+        "result_tracks": "已有" if flags.tracks_jsonl else "未生成",
+        "result_tracks_kind": "ok" if flags.tracks_jsonl else "no",
+        "result_physical": "已有" if _physical_present(flags) else "未生成",
+        "result_physical_kind": "ok" if _physical_present(flags) else "no",
+        "result_heatmaps": "已有" if flags.heatmaps_index else "未生成",
+        "result_heatmaps_kind": "ok" if flags.heatmaps_index else "no",
+        "result_video": "已有" if flags.annotated else "未生成",
+        "result_video_kind": "ok" if flags.annotated else "no",
     }
+
+
+def _result_row(run: RunRecord) -> dict[str, object]:
+    view = run_view(run)
+    view["results_href"] = results_href(run.relative_path)
+    return view
+
+
+def _physical_present(flags: ArtifactFlags) -> bool:
+    return bool(flags.metrics_summary or flags.players_summary or flags.report_json)
 
 
 def _summary(scan: WorkspaceScan) -> dict[str, int | None]:

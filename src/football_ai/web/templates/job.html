@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% if job.status == "succeeded" %}
-<p class="lede">分析进程已结束。比赛库会在运行目录里有 run_manifest.json 时列出它。这里不打开热力图，也不能下载导出文件。</p>
+<p class="lede">分析进程已结束。比赛库会在运行目录里有 run_manifest.json 时列出它。这里不能下载导出文件。</p>
 {% elif job.status == "failed" %}
 <p class="lede">分析没有跑完。下面是失败原因和日志末尾。</p>
 {% elif job.status == "error" %}
@@ -100,6 +100,7 @@
 </section>
 <div class="actions">
   <a class="button" href="{{ job.href }}">刷新</a>
+  {% if results_href %}<a class="button quiet" href="{{ results_href }}">打开比赛结果</a>{% endif %}
   <a class="button quiet" href="/jobs">返回任务列表</a>
   <a class="button quiet" href="/library">打开比赛库</a>
 </div>

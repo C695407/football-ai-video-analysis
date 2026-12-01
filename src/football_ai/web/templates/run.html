@@ -12,6 +12,7 @@
   <article class="card fact"><span>视频帧率（容器，不是分析采样率）</span><strong>{{ run.video_fps }}</strong></article>
 </section>
 <div class="actions">
+  {% if run.results_href %}<a class="button" href="{{ run.results_href }}">打开比赛结果</a>{% endif %}
   <span class="pill {{ run.quality_kind }}">质量报告 {{ run.quality }}</span>
   <span class="pill {{ run.export_kind }}">标准轨迹 {{ run.export }}</span>
 </div>
@@ -46,7 +47,7 @@
 </div>
 <section class="panel">
   <span class="soon">即将推出</span>
-  <h2>结果、质量和导出还不能在这里打开</h2>
-  <p>比赛结果、数据质量和数据导出还没有接到这个网站。文件如果已经在运行目录里，仍只留在磁盘上。这里不能播放标注视频，也不能下载 JSONL 或 CSV。</p>
+  <h2>数据质量和导出还不能在这里打开</h2>
+  <p>数据质量和数据导出还没有接到这个网站。文件如果已经在运行目录里，仍只留在磁盘上。这里不能下载 JSONL 或 CSV。比赛结果只读取已经写好的轨迹、跑动、热力图和标注视频。</p>
 </section>
 {% endblock %}

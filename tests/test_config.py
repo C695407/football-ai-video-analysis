@@ -78,6 +78,7 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.calibration.save_annotated_video is False
     assert config.metrics.smooth_window == 7
     assert config.metrics.smooth_polyorder == 2
+    assert config.metrics.max_step_speed_mps == 20.0
     assert config.metrics.sprint_speed_mps == 7.0
     assert config.metrics.sprint_min_duration_sec == 1.0
     assert config.metrics.save_annotated_video is False
@@ -313,6 +314,19 @@ def test_resolve_config_path(tmp_path: Path):
         resolve_config_path("missing.yaml", cwd=tmp_path)
     explicit = resolve_config_path("configs/default.yaml", cwd=REPO_ROOT)
     assert explicit == REPO_ROOT / "configs" / "default.yaml"
+
+
+def test_invalid_metrics_step_cap(tmp_path: Path):
+    path = tmp_path / "bad.yaml"
+    path.write_text("metrics:\n  max_step_speed_mps: 0\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="max_step_speed_mps"):
+        load_config(path)
+    path.write_text("metrics:\n  max_step_speed_mps: 7\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="sprint_speed_mps"):
+        load_config(path)
+    path.write_text("metrics:\n  extra: 1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="Unknown metrics key"):
+        load_config(path)
 
 
 def test_invalid_report_values(tmp_path: Path):

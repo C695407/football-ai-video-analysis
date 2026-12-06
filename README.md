@@ -366,6 +366,7 @@ outputs/<run_id>/
 | `calibration.save_annotated_video` | `false` | 为 true 时写出 `annotated_calibration.mp4` |
 | `metrics.smooth_window` / `smooth_polyorder` | `7` / `2` | Savitzky–Golay 窗长（奇数）和多项式阶。短轨迹会自动缩短 |
 | `metrics.max_gap_sec` | `0.5` | 超过此时长的缺测会把路径断开 |
+| `metrics.max_step_speed_mps` | `20` | 单步快于该速度就断开路径，不计入距离和最高速度。高于人类冲刺，用来丢掉跟踪跳变，不是冲刺阈值 |
 | `metrics.sprint_speed_mps` / `sprint_min_duration_sec` | `7.0` / `1.0` | 速度达到此值并持续这么久才记一次冲刺 |
 | `metrics.heatmap_bins_x` / `heatmap_bins_y` | `105` / `68` | 球场平面上的格子数，不是图像像素 |
 | `metrics.heatmap_sigma_bins` / `heatmap_scale` | `1.25` / `4` | 只影响 PNG 的显示平滑和放大。网格计数仍是原始落点 |

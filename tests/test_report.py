@@ -71,12 +71,24 @@ def _rows() -> list[dict[str, object]]:
         },
         {
             "frame_idx": 5,
-            "timestamp_sec": 0.2,
+            "timestamp_sec": 0.25,
             "shot_id": 0,
             "tracks": [
-                _person(3, 3, 0, fast, 7, 7.4),
+                _person(3, 3, 0, fast, 7, 3.0),
                 _person(4, 4, None, None, None, None),
             ],
+        },
+        {
+            "frame_idx": 6,
+            "timestamp_sec": 0.5,
+            "shot_id": 0,
+            "tracks": [_person(3, 3, 0, fast, 7, 6.0)],
+        },
+        {
+            "frame_idx": 7,
+            "timestamp_sec": 0.75,
+            "shot_id": 0,
+            "tracks": [_person(3, 3, 0, fast, 7, 9.0)],
         },
         {
             "frame_idx": 8,
@@ -190,15 +202,15 @@ def test_report_writes_json_and_html_and_keeps_nulls(tmp_path: Path):
     assert report["video"]["path"].endswith("中文比赛.mp4")
     assert report["calibration"]["shots_calibrated"] == 1
     assert report["calibration"]["shots_left_null"] == 1
-    assert report["calibration"]["points_calibrated"] == 8
+    assert report["calibration"]["points_calibrated"] == 10
     assert report["calibration"]["points_left_null"] == 2
     assert report["speed_caution_rule"]["rewrites_speed"] is False
     by_key = {player["player_key"]: player for player in report["players"]}
     fast = by_key["主队-#7"]
     steady = by_key["T1-#4"]
     missing = by_key[None]
-    assert fast["distance_m"] == pytest.approx(7.4, abs=1e-3)
-    assert fast["max_speed_mps"] == pytest.approx(37.0, abs=1e-3)
+    assert fast["distance_m"] == pytest.approx(9.0, abs=1e-3)
+    assert fast["max_speed_mps"] == pytest.approx(12.0, abs=1e-3)
     assert fast["speed_caution"]
     assert "not a confident match fact" in fast["speed_caution"]
     assert "was not changed" in fast["speed_caution"]
@@ -222,9 +234,9 @@ def test_report_writes_json_and_html_and_keeps_nulls(tmp_path: Path):
     assert missing["sprint_duration_sec"] is None
     assert missing["calibration_coverage"] == 0.0
     assert [player["player_key"] for player in report["players"]] == ["主队-#7", "T1-#4", None]
-    assert report["totals"]["distance_m"] == pytest.approx(13.4, abs=1e-2)
+    assert report["totals"]["distance_m"] == pytest.approx(15.0, abs=1e-2)
     assert report["totals"]["players_without_distance"] == 1
-    assert report["totals"]["max_speed_mps"] == pytest.approx(37.0, abs=1e-3)
+    assert report["totals"]["max_speed_mps"] == pytest.approx(12.0, abs=1e-3)
     assert report["totals"]["max_speed_caution"]
 
     page = context.paths.report_html.read_text(encoding="utf-8")
@@ -244,8 +256,8 @@ def test_report_writes_json_and_html_and_keeps_nulls(tmp_path: Path):
     assert 'data-field="sprint_duration_sec" data-value="">—</td>' in blank
     assert 'data-field="calibration_coverage" data-value="0"' in blank
     fast_row = _row_html(page, "主队-#7")
-    assert 'data-field="distance_m" data-value="7.4"' in fast_row
-    assert 'data-field="max_speed_mps" data-value="37"' in fast_row
+    assert 'data-field="distance_m" data-value="9"' in fast_row
+    assert 'data-field="max_speed_mps" data-value="12"' in fast_row
     assert page.index("主队-#7") < page.index("T1-#4") < page.index('data-player="E4"')
 
 
@@ -397,8 +409,8 @@ def test_pipeline_marks_report_succeeded(monkeypatch, tmp_path: Path):
     stored = read_json(output / "report.json")
     assert stored["video"]["path"].endswith("中文比赛.mp4")
     fast = next(player for player in stored["players"] if player["player_key"] == "主队-#7")
-    assert fast["distance_m"] == pytest.approx(7.4, abs=1e-3)
-    assert fast["max_speed_mps"] == pytest.approx(37.0, abs=1e-3)
+    assert fast["distance_m"] == pytest.approx(9.0, abs=1e-3)
+    assert fast["max_speed_mps"] == pytest.approx(12.0, abs=1e-3)
     blank = next(player for player in stored["players"] if player["distance_m"] is None)
     assert blank["max_speed_mps"] is None
     assert blank["sprint_count"] is None

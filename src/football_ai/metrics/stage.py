@@ -2,8 +2,9 @@
 
 Players are grouped by ``player_key`` when jersey OCR produced one, otherwise
 by ``entity_id``. Different people are not stitched together. Samples without
-pitch coordinates, and jumps across a shot cut or a calibration gap, are not
-displacement. The report stage reads this summary and does not recompute it.
+pitch coordinates, and jumps across a shot cut, a calibration gap, or an
+impossible single step, are not displacement. The report stage reads this
+summary and does not recompute it.
 """
 
 from __future__ import annotations
@@ -101,7 +102,9 @@ def _notes(settings: MetricsConfig) -> tuple[str, ...]:
     return (
         "Distance and speed are meters and meters per second on the calibrated pitch plane.",
         "Only samples with both pitch_x_m and pitch_y_m are used. "
-        "A shot cut, a calibration gap, or a missing position breaks the path and is not counted as displacement.",
+        "A shot cut, a calibration gap, a missing position, or a single step faster than "
+        f"{settings.max_step_speed_mps:g} m/s breaks the path and is not counted as displacement. "
+        "If no valid step remains, distance and max speed stay null rather than 0.",
         (
             "Positions are smoothed with a Savitzky-Golay filter "
             f"(window {settings.smooth_window}, polynomial order {settings.smooth_polyorder}) "

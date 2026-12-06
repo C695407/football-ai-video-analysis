@@ -1,4 +1,4 @@
-"""Distance ignores gaps, speed is smoothed, and sprints use meters per second."""
+"""Distance ignores gaps and impossible steps. Speed is smoothed. Sprints use m/s."""
 
 from __future__ import annotations
 
@@ -118,6 +118,71 @@ def test_sprint_threshold_edges_and_a_null_sample_cannot_bridge_one():
     for time in (1.0, 1.2, 1.4, 1.6):
         bridged.append(_sample(time, 8.0 * time))
     assert summarize(bridged, settings)[0].summary.sprint_count == 0
+
+
+def test_anomalous_step_is_left_out_of_distance_and_max_speed():
+    settings = _settings()
+    # 12.5 m in 0.0625 s is 200 m/s. The gap is inside one shot and under max_gap_sec,
+    # so only the step-speed cap can drop it. The other steps are 5 m/s.
+    samples = [
+        _sample(0.0, 0.0),
+        _sample(0.25, 1.25),
+        _sample(0.5, 2.5),
+        _sample(0.5625, 15.0),
+        _sample(0.8125, 16.25),
+        _sample(1.0625, 17.5),
+    ]
+    jump = (15.0 - 2.5) / (0.5625 - 0.5)
+    assert jump == pytest.approx(200.0, abs=1e-6)
+    summary = summarize(samples, settings)[0].summary
+    assert summary.distance_m == pytest.approx(5.0, abs=1e-3)
+    assert summary.max_speed_mps == pytest.approx(5.0, abs=1e-3)
+    assert summary.sprint_count == 0
+    assert summary.sprint_distance_m == 0.0
+    assert summary.max_speed_mps < settings.max_step_speed_mps
+
+    human = [_sample(time, 12.0 * time) for time in (0.0, 0.25, 0.5, 0.75, 1.0)]
+    human_summary = summarize(human, settings)[0].summary
+    assert human_summary.distance_m == pytest.approx(12.0, abs=1e-3)
+    assert human_summary.max_speed_mps == pytest.approx(12.0, abs=1e-3)
+    assert human_summary.sprint_count == 1
+
+
+def test_anomalous_step_with_no_valid_remainder_leaves_speed_null():
+    settings = _settings()
+    # A pure sideways jump of 12.5 m in 0.0625 s is 200 m/s and is the whole path.
+    only_jump = [_sample(0.0, 0.0, 0.0), _sample(0.0625, 0.0, 12.5)]
+    jump = summarize(only_jump, settings)[0].summary
+    assert jump.distance_m is None
+    assert jump.max_speed_mps is None
+    assert jump.sprint_count is None
+    assert jump.sprint_distance_m is None
+    assert jump.sprint_duration_sec is None
+
+    # Out and back: every step is impossible, so nothing valid remains to average.
+    glitch = [
+        _sample(0.0, 0.0),
+        _sample(0.0625, 12.5),
+        _sample(0.125, 0.4),
+    ]
+    broken = summarize(glitch, settings)[0].summary
+    assert broken.distance_m is None
+    assert broken.max_speed_mps is None
+    assert broken.sprint_count is None
+
+    # 7.4 m in 0.2 s is 37 m/s: tens of m/s, still not a running step.
+    tens = [_sample(0.0, 0.0), _sample(0.2, 7.4)]
+    assert (7.4 / 0.2) == pytest.approx(37.0, abs=1e-6)
+    tens_summary = summarize(tens, settings)[0].summary
+    assert tens_summary.distance_m is None
+    assert tens_summary.max_speed_mps is None
+
+    # A measured standstill stays 0. The later jump does not become the speed or the distance.
+    stood = [_sample(0.0, 4.0), _sample(0.25, 4.0), _sample(0.3125, 16.5)]
+    stood_summary = summarize(stood, settings)[0].summary
+    assert stood_summary.distance_m == 0.0
+    assert stood_summary.max_speed_mps == 0.0
+    assert stood_summary.sprint_count == 0
 
 
 def test_uncalibrated_and_single_points_stay_null_while_rest_can_be_zero():

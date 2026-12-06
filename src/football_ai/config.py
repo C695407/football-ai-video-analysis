@@ -134,6 +134,7 @@ _METRICS_KEYS = frozenset(
         "smooth_window",
         "smooth_polyorder",
         "max_gap_sec",
+        "max_step_speed_mps",
         "sprint_speed_mps",
         "sprint_min_duration_sec",
         "heatmap_bins_x",
@@ -294,13 +295,17 @@ class MetricsConfig:
 
     ``smooth_window`` is an odd Savitzky-Golay length in samples. Short tracks
     shrink it. A sprint is ``sprint_speed_mps`` for at least
-    ``sprint_min_duration_sec``. Heatmap bins tile the configured pitch, not
-    the image.
+    ``sprint_min_duration_sec``. A single step faster than
+    ``max_step_speed_mps`` is not running: that step is left out of distance
+    and max speed. Heatmap bins tile the configured pitch, not the image.
     """
 
     smooth_window: int = 7
     smooth_polyorder: int = 2
     max_gap_sec: float = 0.5
+    # 20 m/s is 72 km/h, above a human sprint, so a real sprint remains and a
+    # tracking jump does not. It is not sprint_speed_mps.
+    max_step_speed_mps: float = 20.0
     sprint_speed_mps: float = 7.0
     sprint_min_duration_sec: float = 1.0
     heatmap_bins_x: int = 105
@@ -1136,6 +1141,14 @@ def _metrics_from_section(base: MetricsConfig, data: dict[str, object]) -> Metri
         )
     if "max_gap_sec" in data:
         config = replace(config, max_gap_sec=_as_positive_float(data["max_gap_sec"], "metrics.max_gap_sec"))
+    if "max_step_speed_mps" in data:
+        config = replace(
+            config,
+            max_step_speed_mps=_as_positive_float(
+                data["max_step_speed_mps"],
+                "metrics.max_step_speed_mps",
+            ),
+        )
     if "sprint_speed_mps" in data:
         config = replace(
             config,
@@ -1190,6 +1203,13 @@ def _validate_metrics(metrics: MetricsConfig) -> None:
         )
     _as_positive_float(metrics.max_gap_sec, "metrics.max_gap_sec")
     _as_positive_float(metrics.sprint_speed_mps, "metrics.sprint_speed_mps")
+    step_cap = _as_positive_float(metrics.max_step_speed_mps, "metrics.max_step_speed_mps")
+    if step_cap <= metrics.sprint_speed_mps:
+        raise ConfigError(
+            "metrics.max_step_speed_mps must be greater than metrics.sprint_speed_mps, "
+            f"got {metrics.max_step_speed_mps} <= {metrics.sprint_speed_mps}. "
+            "The cap drops one impossible step. It is not the sprint threshold."
+        )
     _as_positive_float(metrics.sprint_min_duration_sec, "metrics.sprint_min_duration_sec")
     _as_positive_int(metrics.heatmap_bins_x, "metrics.heatmap_bins_x")
     _as_positive_int(metrics.heatmap_bins_y, "metrics.heatmap_bins_y")

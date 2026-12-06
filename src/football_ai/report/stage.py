@@ -18,7 +18,14 @@ from football_ai.calibration.stage import load_track_rows
 from football_ai.config import RunConfig
 from football_ai.errors import CalibrationError, ReportError
 from football_ai.io import read_json, write_json
-from football_ai.metrics.running import Sample, group_samples, samples_from_rows, speeds_mps, split_segments
+from football_ai.metrics.running import (
+    Sample,
+    capped_peak_mps,
+    group_samples,
+    samples_from_rows,
+    speeds_mps,
+    split_segments,
+)
 from football_ai.metrics.smooth import smooth_series
 from football_ai.pipeline import StageOutcome
 from football_ai.report.html import render_html
@@ -304,22 +311,22 @@ def _supporting_span(samples: list[Sample], settings: Any) -> tuple[int, float] 
     """Return samples and seconds for the segment that holds the peak speed.
 
     This only chooses which path the caution describes. The reported speed
-    remains the value stored by the metrics stage.
+    remains the value stored by the metrics stage. A step faster than
+    ``max_step_speed_mps`` is not part of that path.
     """
 
     best_peak: float | None = None
     best: tuple[int, float] | None = None
-    for segment in split_segments(samples, settings.max_gap_sec):
+    limit = float(settings.max_step_speed_mps)
+    for segment in split_segments(samples, settings.max_gap_sec, limit):
         times = np.array([sample.timestamp_sec for sample in segment], dtype=np.float64)
         raw_x = np.array([sample.x_m for sample in segment], dtype=np.float64)
         raw_y = np.array([sample.y_m for sample in segment], dtype=np.float64)
         xs = smooth_series(raw_x, settings.smooth_window, settings.smooth_polyorder)
         ys = smooth_series(raw_y, settings.smooth_window, settings.smooth_polyorder)
-        speed = speeds_mps(xs, ys, times)
-        finite = speed[np.isfinite(speed)]
-        if finite.size == 0:
+        peak = capped_peak_mps(speeds_mps(xs, ys, times), limit)
+        if peak is None:
             continue
-        peak = float(np.max(finite))
         if best_peak is None or peak > best_peak:
             best_peak = peak
             best = (len(segment), float(times[-1] - times[0]))

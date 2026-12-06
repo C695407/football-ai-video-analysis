@@ -123,6 +123,8 @@ metrics:
   smooth_window: 7
   smooth_polyorder: 2
   max_gap_sec: 0.5
+  # Above a human sprint. One faster step is not distance and not max speed.
+  max_step_speed_mps: 20.0
   sprint_speed_mps: 7.0
   sprint_min_duration_sec: 1.0
   heatmap_bins_x: 105

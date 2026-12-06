@@ -1,10 +1,12 @@
 """Distance, speed, and sprints on the pitch plane.
 
 Only samples with both pitch coordinates are used. A shot change, an
-uncalibrated sample, or a time gap longer than ``max_gap_sec`` ends the
-current path. The jump across that break is not displacement. Speed and
-sprints use Savitzky-Golay smoothed positions. A player with no two-point
-path keeps null distance, speed, and sprint fields instead of zeros.
+uncalibrated sample, a time gap longer than ``max_gap_sec``, or a single
+step faster than ``max_step_speed_mps`` ends the current path. The jump
+across that break is not displacement. Speed and sprints use Savitzky-Golay
+smoothed positions inside each remaining path. A speed sample still faster
+than the cap is not a max speed. A player with no two-point path keeps null
+distance, speed, and sprint fields instead of zeros.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ from football_ai.metrics.smooth import smooth_series
 from football_ai.schemas import PlayerSummary
 
 _MEASURED_CLASSES = frozenset({"player", "goalkeeper"})
+# A step this close to the cap is the same step, not a faster one.
+_STEP_CAP_TOLERANCE_MPS = 1e-4
 
 
 @dataclass(frozen=True)
@@ -111,15 +115,28 @@ def summarize(samples: list[Sample], settings: MetricsConfig) -> list[RunningTot
     return totals
 
 
-def split_segments(samples: list[Sample], max_gap_sec: float) -> list[list[Sample]]:
-    """Maximal calibrated runs. The sample that breaks a run is not a step."""
+def split_segments(
+    samples: list[Sample],
+    max_gap_sec: float,
+    max_step_speed_mps: float | None = None,
+) -> list[list[Sample]]:
+    """Maximal calibrated runs. The sample that breaks a run is not a step.
+
+    ``max_step_speed_mps`` drops a single step that is too fast to be running.
+    ``None`` leaves that check off. The jump itself is not displacement.
+    """
 
     ordered = sorted(samples, key=lambda sample: (sample.timestamp_sec, sample.frame_idx, sample.track_id))
     segments: list[list[Sample]] = []
     current: list[Sample] = []
     previous: Sample | None = None
     for sample in ordered:
-        if not _continues(previous, sample, max_gap_sec):
+        broken = not _continues(previous, sample, max_gap_sec) or _step_too_fast(
+            previous,
+            sample,
+            max_step_speed_mps,
+        )
+        if broken:
             if len(current) >= 2:
                 segments.append(current)
             current = [sample] if sample.calibrated else []
@@ -129,6 +146,16 @@ def split_segments(samples: list[Sample], max_gap_sec: float) -> list[list[Sampl
     if len(current) >= 2:
         segments.append(current)
     return segments
+
+
+def capped_peak_mps(speed: np.ndarray, max_step_speed_mps: float) -> float | None:
+    """Highest finite speed at or under one allowed step, or null when none remain."""
+
+    limit = max_step_speed_mps + _STEP_CAP_TOLERANCE_MPS
+    usable = speed[np.isfinite(speed) & (speed <= limit)]
+    if usable.size == 0:
+        return None
+    return float(np.max(usable))
 
 
 def speeds_mps(xs: np.ndarray, ys: np.ndarray, times: np.ndarray) -> np.ndarray:
@@ -201,7 +228,7 @@ def _summarize_group(
     samples: list[Sample],
     settings: MetricsConfig,
 ) -> RunningTotals:
-    segments = split_segments(samples, settings.max_gap_sec)
+    segments = split_segments(samples, settings.max_gap_sec, settings.max_step_speed_mps)
     points = [
         (float(sample.x_m), float(sample.y_m))
         for sample in samples
@@ -222,9 +249,8 @@ def _summarize_group(
         distance += _path_length(xs, ys)
         measured = True
         speed = speeds_mps(xs, ys, times)
-        finite = speed[np.isfinite(speed)]
-        if finite.size:
-            local_peak = float(np.max(finite))
+        local_peak = capped_peak_mps(speed, settings.max_step_speed_mps)
+        if local_peak is not None:
             peak = local_peak if peak is None else max(peak, local_peak)
         bursts, burst_distance, burst_duration = sprint_stats(
             times,
@@ -254,6 +280,29 @@ def _summarize_group(
     team_votes = [sample.team_id for sample in samples if sample.team_id is not None]
     team_id = Counter(team_votes).most_common(1)[0][0] if team_votes else None
     return RunningTotals(summary=summary, points_m=tuple(points), team_id=team_id)
+
+
+def _step_too_fast(previous: Sample | None, sample: Sample, max_step_speed_mps: float | None) -> bool:
+    """True when the step from ``previous`` to ``sample`` cannot be running."""
+
+    if max_step_speed_mps is None or previous is None:
+        return False
+    if not previous.calibrated or not sample.calibrated:
+        return False
+    if previous.x_m is None or previous.y_m is None or sample.x_m is None or sample.y_m is None:
+        return False
+    dt = sample.timestamp_sec - previous.timestamp_sec
+    if dt <= 0.0:
+        return sample.x_m != previous.x_m or sample.y_m != previous.y_m
+    speed = _step_speed(
+        previous.x_m,
+        previous.y_m,
+        previous.timestamp_sec,
+        sample.x_m,
+        sample.y_m,
+        sample.timestamp_sec,
+    )
+    return bool(np.isfinite(speed) and speed > max_step_speed_mps + _STEP_CAP_TOLERANCE_MPS)
 
 
 def _continues(previous: Sample | None, sample: Sample, max_gap_sec: float) -> bool:

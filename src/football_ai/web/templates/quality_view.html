@@ -1,0 +1,346 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">{{ run.video_filename }}。数字只来自这次运行已经写下的质量报告。空着的值是未知，不是 0。分母为 0 或为空的比值留空。</p>
+<p class="workspace">目录 <code>{{ run.relative_path }}</code> · 工作区 <code>{{ workspace }}</code></p>
+<p class="hint">打开本页不会运行 <code>football-ai quality</code>，也不会改写质量文件、轨迹、报告、标定、身份、标准轨迹或源视频。不合成一个总分。</p>
+<div class="actions">
+  <span class="pill {{ quality.json_kind }}" data-file="quality_report.json">JSON {{ quality.json_label }}</span>
+  <span class="pill {{ quality.html_kind }}" data-file="quality_report.html">HTML {{ quality.html_label }}</span>
+  {% if quality.html_href %}<a class="button quiet" href="{{ quality.html_href }}">打开已有的 quality_report.html</a>{% endif %}
+</div>
+
+{% if quality.report %}
+<p class="hint" data-quality="present">下面是 quality_report.json 里已经写下的项。报告里没有的指标不会补成 0。</p>
+{% if quality.report.video_filename %}
+<p class="workspace">报告中的视频文件 <strong data-field="video">{{ quality.report.video_filename }}</strong></p>
+{% endif %}
+<section class="facts">
+  <article class="card fact"><span>运行</span><strong data-field="run_id">{{ quality.report.run_id or "—" }}</strong></article>
+  {% if quality.report.window_present %}
+  <article class="card fact"><span>报告窗口起点（秒）</span><strong data-field="start_sec" data-value="{{ quality.report.window.start_sec.value }}">{{ quality.report.window.start_sec.text }}</strong></article>
+  <article class="card fact"><span>报告窗口时长（秒）</span><strong data-field="duration_sec" data-value="{{ quality.report.window.duration_sec.value }}">{{ quality.report.window.duration_sec.text }}</strong></article>
+  <article class="card fact"><span>报告有效时长（秒）</span><strong data-field="effective_duration_sec" data-value="{{ quality.report.window.effective_duration_sec.value }}">{{ quality.report.window.effective_duration_sec.text }}</strong></article>
+  {% else %}
+  <article class="card fact"><span>报告窗口</span><strong data-field="window">—</strong></article>
+  {% endif %}
+</section>
+
+{% if quality.report.coordinate_present %}
+<section class="panel">
+  <h2>坐标</h2>
+  {% if quality.report.coordinate_note %}<p>{{ quality.report.coordinate_note }}</p>{% endif %}
+  <p>球场长 <span data-field="pitch_length" data-value="{{ quality.report.pitch_length_m.value }}">{{ quality.report.pitch_length_m.text }}</span> 米，宽 <span data-field="pitch_width" data-value="{{ quality.report.pitch_width_m.value }}">{{ quality.report.pitch_width_m.text }}</span> 米。{% if quality.report.converts_known %}转换坐标：<span data-field="converts" data-value="{{ quality.report.converts_coordinates.value }}">{{ quality.report.converts_coordinates.text }}</span>。{% endif %}</p>
+</section>
+{% endif %}
+
+<section class="panel" id="match-quality">
+  <h2>比赛整体质量</h2>
+  <p class="hint">标定有效率、有效坐标比例和坐标缺失比例只使用报告里的分子、分母和比值。报告没有单独的追踪完整度，也没有真实检测次数或推算次数。这三项不从轨迹重算，也不写成 0。</p>
+  <div class="facts">
+    <article class="card fact"><span>追踪完整度</span><strong data-field="tracking_completeness" data-value="{{ quality.report.not_in_report.tracking_completeness.value }}">{{ quality.report.not_in_report.tracking_completeness.text }}</strong></article>
+    <article class="card fact"><span>真实检测</span><strong data-field="detection_count" data-value="{{ quality.report.not_in_report.detection_count.value }}">{{ quality.report.not_in_report.detection_count.text }}</strong></article>
+    <article class="card fact"><span>推算</span><strong data-field="inferred_count" data-value="{{ quality.report.not_in_report.inferred_count.value }}">{{ quality.report.not_in_report.inferred_count.text }}</strong></article>
+    <article class="card fact"><span>轨迹中断次数</span><strong data-field="interruptions" data-value="{{ quality.report.not_in_report.interruptions.value }}">{{ quality.report.not_in_report.interruptions.text }}</strong></article>
+  </div>
+  {% if quality.report.policy_known %}
+  <p data-field="extrapolated_tracks" data-value="{{ quality.report.extrapolated_tracks.value }}">外推轨迹：{{ quality.report.extrapolated_tracks.text }}。无坐标时段是缺失，不是推算，也不是画面外轨迹。</p>
+  {% else %}
+  <p>报告没有写外推策略。无坐标仍按缺失显示，不补成推算或 0。</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="overview">
+  <h2>标定覆盖率与有效坐标比例</h2>
+  <p class="hint">标定有效率是镜头、帧、点三级。真实坐标覆盖是有效坐标比例。无坐标比例是坐标缺失比例。分母为 0 时比值不可计算。</p>
+  {% if quality.report.overview_unreadable %}
+  <p data-quality-overview="unreadable">质量概览无法读取，没有写成 0。</p>
+  {% elif not quality.report.overview_present %}
+  <p data-quality-overview="absent">这份报告没有质量概览。</p>
+  {% elif quality.report.metrics %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>指标</th><th>分子</th><th>分母</th><th>比值</th></tr>
+      </thead>
+      <tbody>
+        {% for metric in quality.report.metrics %}
+        <tr data-metric="{{ metric.key }}" data-numerator="{{ metric.numerator.value }}" data-denominator="{{ metric.denominator.value }}" data-ratio="{{ metric.ratio.value }}" data-ratio-state="{{ metric.ratio.state }}">
+          <td>{{ metric.label }}{% if metric.note %}<span class="sub">{{ metric.note }}</span>{% endif %}</td>
+          <td>{{ metric.numerator.text }}</td>
+          <td>{{ metric.denominator.text }}</td>
+          <td>{{ metric.ratio.text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p data-quality-overview="empty">质量概览里没有可显示的比值。</p>
+  {% endif %}
+  <p class="hint">分母为 0 或分子分母为空时，比值留空，不写成 0。比值不会在页面上重新计算。</p>
+</section>
+
+<section class="panel" id="jersey">
+  <h2>号码置信度</h2>
+  {% if quality.report.jersey is none %}
+  <p data-jersey="absent">这份报告没有号码置信度。</p>
+  {% elif not quality.report.jersey.readable %}
+  <p data-jersey="unreadable">号码置信度无法读取，没有写成 0。</p>
+  {% else %}
+  {% if quality.report.jersey.not_run %}
+  <p class="banner" data-jersey="not-run">号码识别未运行 / 置信度未知。平均置信度留空，不会写成 0。接受票为 0 只表示没有接受票，不是 0% 置信度。</p>
+  {% elif quality.report.jersey.measured %}
+  <p data-jersey="measured">号码置信度已测量。没有置信度的球员仍留空，不按 0 计入平均。</p>
+  {% endif %}
+  <div class="facts">
+    <article class="card fact"><span>后端</span><strong data-field="backend" data-value="{{ quality.report.jersey.backend.value }}">{{ quality.report.jersey.backend.text }}</strong></article>
+    <article class="card fact"><span>平均置信度</span><strong data-field="average_confidence" data-value="{{ quality.report.jersey.average_confidence.value }}">{{ quality.report.jersey.average_confidence.text }}</strong></article>
+    <article class="card fact"><span>有置信度的球员</span><strong data-field="confidence_samples" data-value="{{ quality.report.jersey.confidence_samples.value }}">{{ quality.report.jersey.confidence_samples.text }}</strong></article>
+    <article class="card fact"><span>球员数</span><strong data-field="jersey_players" data-value="{{ quality.report.jersey.players.value }}">{{ quality.report.jersey.players.text }}</strong></article>
+  </div>
+  {% if quality.report.jersey.label.value %}
+  <p class="workspace">报告标注 <code data-field="jersey_label">{{ quality.report.jersey.label.text }}</code></p>
+  {% endif %}
+  {% if quality.report.jersey.acceptance %}
+  <p data-metric="jersey-acceptance" data-numerator="{{ quality.report.jersey.acceptance.numerator.value }}" data-denominator="{{ quality.report.jersey.acceptance.denominator.value }}" data-ratio="{{ quality.report.jersey.acceptance.ratio.value }}">接受比例：分子 {{ quality.report.jersey.acceptance.numerator.text }}，分母 {{ quality.report.jersey.acceptance.denominator.text }}，比值 {{ quality.report.jersey.acceptance.ratio.text }}。</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel" id="warnings">
+  <h2>提示</h2>
+  {% if quality.report.warnings_state == "absent" %}
+  <p data-warnings="absent">这份报告没有提示列表。</p>
+  {% elif quality.report.warnings_state == "unreadable" %}
+  <p data-warnings="unreadable">提示无法读取，没有写成 0 条。</p>
+  {% elif quality.report.warnings %}
+  <ul>
+    {% for warning in quality.report.warnings %}
+    <li data-warning="{{ warning.type }}" data-player="{{ warning.player_key }}" data-votes="{{ warning.jersey_votes.value }}" data-speed="{{ warning.max_speed_mps.value }}" data-start="{{ warning.start.value }}" data-end="{{ warning.end.value }}">
+      <strong>{{ warning.label or "提示" }}</strong>
+      {% if warning.player_href %}<a href="{{ warning.player_href }}">球员 {{ warning.player_key }}</a>{% elif warning.player_key %} · 球员 {{ warning.player_key }}{% endif %}
+      {% if warning.shot_href %}<a href="{{ warning.shot_href }}">镜头 {{ warning.shot_id.text }}</a>{% elif warning.shot_id.value %} · 镜头 {{ warning.shot_id.text }}{% endif %}
+      {% if warning.start.value or warning.end.value %} · 时间 {{ warning.start.text }}–{{ warning.end.text }} 秒{% endif %}
+      {% if warning.frame_start.value or warning.frame_end.value %} · 帧 {{ warning.frame_start.text }}–{{ warning.frame_end.text }}{% endif %}
+      {% if warning.text.value %} · {{ warning.text.text }}{% endif %}
+      {% if warning.reason.value %} · {{ warning.reason.text }}{% endif %}
+      {% if warning.jersey_votes.value %} · 接受票 {{ warning.jersey_votes.text }}{% endif %}
+      {% if warning.max_speed_mps.value %} · 最高速度 {{ warning.max_speed_mps.text }} 米/秒{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p data-warnings="empty">没有提示。</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="shots">
+  <h2>镜头与时间范围</h2>
+  <p class="hint">镜头级有效只表示至少有一帧通过阈值。无坐标时段仍算在帧级和点级里。</p>
+  {% if quality.report.shots_state == "absent" %}
+  <p data-shots="absent">这份报告没有镜头列表。</p>
+  {% elif quality.report.shots_state == "unreadable" %}
+  <p data-shots="unreadable">镜头列表无法读取，没有写成 0。</p>
+  {% elif quality.report.shots %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>镜头</th>
+          <th>有效</th>
+          <th>质量</th>
+          <th>原因</th>
+          <th>时间（秒）</th>
+          <th>评估帧</th>
+          <th>有效帧</th>
+          <th>坐标时段</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for shot in quality.report.shots %}
+        <tr id="{{ shot.anchor }}" data-shot="{{ shot.shot_id.value }}" data-valid="{{ shot.valid.value }}" data-quality="{{ shot.quality.value }}">
+          <td>{{ shot.shot_id.text }}</td>
+          <td>{{ shot.valid.text }}</td>
+          <td>{{ shot.quality.text }}</td>
+          <td>{{ shot.reason.text }}</td>
+          <td data-start="{{ shot.start.value }}" data-end="{{ shot.end.value }}">{{ shot.start.text }}–{{ shot.end.text }}</td>
+          <td>{{ shot.frames_evaluated.text }}</td>
+          <td>{{ shot.frames_valid.text }}</td>
+          <td>
+            {% if shot.spans %}
+            {% for span in shot.spans %}
+            <span data-span="{{ span.kind }}" data-start="{{ span.start.value }}" data-end="{{ span.end.value }}">{{ span.kind_label or "—" }} {{ span.start.text }}–{{ span.end.text }} 秒（帧 {{ span.frame_start.text }}–{{ span.frame_end.text }}）</span>
+            {% endfor %}
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p data-shots="empty">没有镜头记录。</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="players">
+  <h2>球员数据质量</h2>
+  <p class="hint">有效追踪时长、号码置信度和标定覆盖来自报告。坐标缺失比例和轨迹中断次数报告没有单列，显示为不可计算，不从标定覆盖倒推。距离、速度和冲刺：有数字是已记录（0 也是记录），空值是不可计算，字段不在报告里是未知。</p>
+  {% if quality.report.players_state == "absent" %}
+  <p data-players="absent">这份报告没有球员列表。</p>
+  {% elif quality.report.players_state == "unreadable" %}
+  <p data-players="unreadable">球员列表无法读取，没有把空跑动写成 0。</p>
+  {% elif quality.report.players %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>球员</th>
+          <th>队伍</th>
+          <th>号码</th>
+          <th>号码置信度</th>
+          <th>接受票</th>
+          <th>出现帧</th>
+          <th>标定帧</th>
+          <th>标定覆盖</th>
+          <th>距离（米）</th>
+          <th>最高速度（米/秒）</th>
+          <th>冲刺次数</th>
+          <th>冲刺距离（米）</th>
+          <th>冲刺时长（秒）</th>
+          <th>无坐标</th>
+          <th>短支撑</th>
+          <th>短可见</th>
+          <th>可见时长（秒）</th>
+          <th>可见时段</th>
+          <th>坐标缺失比例</th>
+          <th>轨迹中断</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for player in quality.report.players %}
+        <tr id="{{ player.anchor }}" data-player="{{ player.key }}">
+          <td>{{ player.key or "—" }}{% if player.speed_caution.value %}<span class="sub">{{ player.speed_caution.text }}</span>{% endif %}</td>
+          <td data-field="team_id" data-value="{{ player.team_id.value }}">{{ player.team_id.text }}</td>
+          <td data-field="jersey_number" data-value="{{ player.jersey_number.value }}">{{ player.jersey_number.text }}</td>
+          <td data-field="jersey_confidence" data-value="{{ player.jersey_confidence.value }}">{{ player.jersey_confidence.text }}</td>
+          <td data-field="jersey_votes" data-value="{{ player.jersey_votes.value }}">{{ player.jersey_votes.text }}</td>
+          <td data-field="frames_seen" data-value="{{ player.frames_seen.value }}">{{ player.frames_seen.text }}</td>
+          <td data-field="calibrated_frames" data-value="{{ player.calibrated_frames.value }}">{{ player.calibrated_frames.text }}</td>
+          <td data-field="calibration_coverage" data-value="{{ player.calibration_coverage.value }}">{{ player.calibration_coverage.text }}</td>
+          <td data-field="distance_m" data-value="{{ player.distance_m.value }}" data-credibility="{{ player.distance_credibility.value }}">{{ player.distance_m.text }}<span class="sub">{{ player.distance_credibility.text }}</span></td>
+          <td data-field="max_speed_mps" data-value="{{ player.max_speed_mps.value }}" data-credibility="{{ player.speed_credibility.value }}">{{ player.max_speed_mps.text }}<span class="sub">{{ player.speed_credibility.text }}</span></td>
+          <td data-field="sprint_count" data-value="{{ player.sprint_count.value }}" data-credibility="{{ player.sprint_count_credibility.value }}">{{ player.sprint_count.text }}<span class="sub">{{ player.sprint_count_credibility.text }}</span></td>
+          <td data-field="sprint_distance_m" data-value="{{ player.sprint_distance_m.value }}" data-credibility="{{ player.sprint_distance_credibility.value }}">{{ player.sprint_distance_m.text }}<span class="sub">{{ player.sprint_distance_credibility.text }}</span></td>
+          <td data-field="sprint_duration_sec" data-value="{{ player.sprint_duration_sec.value }}" data-credibility="{{ player.sprint_duration_credibility.value }}">{{ player.sprint_duration_sec.text }}<span class="sub">{{ player.sprint_duration_credibility.text }}</span></td>
+          <td data-field="no_coordinates" data-value="{{ player.no_coordinates.value }}">{{ player.no_coordinates.text }}</td>
+          <td data-field="short_supporting_path" data-value="{{ player.short_supporting_path.value }}">{{ player.short_supporting_path.text }}</td>
+          <td data-field="short_visible_track" data-value="{{ player.short_visible_track.value }}">{{ player.short_visible_track.text }}</td>
+          <td data-field="visible_duration_sec" data-value="{{ player.visible_duration_sec.value }}">{{ player.visible_duration_sec.text }}</td>
+          <td data-field="visible_start" data-value="{{ player.visible_start.value }}" data-visible-end="{{ player.visible_end.value }}">{{ player.visible_start.text }}–{{ player.visible_end.text }}</td>
+          <td data-field="missing_ratio" data-value="{{ player.missing_ratio.value }}">{{ player.missing_ratio.text }}</td>
+          <td data-field="interruptions" data-value="{{ player.interruptions.value }}">{{ player.interruptions.text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p data-players="empty">没有球员。</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="balls">
+  <h2>足球</h2>
+  {% if quality.report.project_ball_known and quality.report.project_ball.value == "false" %}
+  <p>这次运行没有把足球投影到球场。足球不计入覆盖率；缺坐标时位置留空。</p>
+  {% elif quality.report.project_ball_known and quality.report.project_ball.value == "true" %}
+  <p>足球没有 player_key。缺米制坐标时位置留空，不补 0。</p>
+  {% endif %}
+  {% if quality.report.balls_state == "absent" %}
+  <p data-balls="absent">这份报告没有足球记录。</p>
+  {% elif quality.report.balls_state == "unreadable" %}
+  <p data-balls="unreadable">足球记录无法读取，没有写成 0。</p>
+  {% elif quality.report.balls %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>实体</th><th>轨迹</th><th>出现帧</th><th>标定帧</th><th>覆盖</th><th>无坐标</th></tr>
+      </thead>
+      <tbody>
+        {% for ball in quality.report.balls %}
+        <tr data-ball="{{ ball.entity_id.value }}">
+          <td data-field="entity_id" data-value="{{ ball.entity_id.value }}">{{ ball.entity_id.text }}</td>
+          <td data-field="track_id" data-value="{{ ball.track_id.value }}">{{ ball.track_id.text }}</td>
+          <td>{{ ball.frames_seen.text }}</td>
+          <td>{{ ball.calibrated_frames.text }}</td>
+          <td data-field="calibration_coverage" data-value="{{ ball.calibration_coverage.value }}">{{ ball.calibration_coverage.text }}</td>
+          <td data-field="no_coordinates" data-value="{{ ball.no_coordinates.value }}">{{ ball.no_coordinates.text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p data-balls="empty">没有足球轨迹。</p>
+  {% endif %}
+</section>
+
+{% if quality.report.thresholds_present %}
+<section class="panel">
+  <h2>阈值</h2>
+  <p class="hint">只显示报告里写下的阈值。空着的不是 0。</p>
+  {% if quality.report.thresholds %}
+  <div class="facts">
+    {% for item in quality.report.thresholds %}
+    <article class="card fact"><span>{{ item.label }}</span><strong data-field="{{ item.key }}" data-value="{{ item.value }}">{{ item.text }}</strong></article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p>阈值对象是空的。</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if quality.report.frame_count_source %}
+<p class="hint">{{ quality.report.frame_count_source }}</p>
+{% endif %}
+
+<section class="panel">
+  <h2>说明</h2>
+  {% if quality.report.notes_state == "unreadable" %}
+  <p>说明无法读取。</p>
+  {% elif quality.report.notes %}
+  <ul>
+    {% for note in quality.report.notes %}
+    <li>{{ note }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>这份报告没有说明。</p>
+  {% endif %}
+</section>
+
+{% elif quality.json_state == "absent" and quality.html_state == "absent" %}
+<section class="panel empty">
+  <h2 data-quality="absent">还没有质量报告</h2>
+  <p>quality_report.json 和 quality_report.html 都不在这个目录里。打开本页不会运行质量阶段，也不会写下这两份文件。</p>
+</section>
+{% elif quality.json_state == "absent" and quality.html_state == "present" %}
+<section class="panel">
+  <h2 data-quality="html-only">只有 HTML 质量报告</h2>
+  <p>quality_report.json 不在。quality_report.html 已经在磁盘上，可以打开这份现成的页面。本页没有从 HTML 里补写数字，也没有把未知写成 0。</p>
+</section>
+{% else %}
+<section class="panel">
+  <h2 data-quality="unreadable">质量报告无法读取</h2>
+  <p>quality_report.json 不是可读的报告。未知留空，没有写成 0。本页没有重新生成报告{% if quality.html_href %}，已有的 HTML 仍可打开{% endif %}。</p>
+</section>
+{% endif %}
+
+<div class="actions">
+  <a class="button quiet" href="/quality">返回数据质量</a>
+  <a class="button quiet" href="{{ run.href }}">打开比赛库里的这场</a>
+  {% if run.results_href %}<a class="button quiet" href="{{ run.results_href }}">打开比赛结果</a>{% endif %}
+</div>
+{% endblock %}

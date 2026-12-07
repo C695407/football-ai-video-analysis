@@ -31,6 +31,7 @@
           <a class="name" href="{{ run.href }}">{{ run.run_id }}</a>
           <span class="sub">{{ run.relative_path }}</span>
           {% if run.results_href %}<span class="sub"><a href="{{ run.results_href }}">比赛结果</a></span>{% endif %}
+          {% if run.quality_href %}<span class="sub"><a href="{{ run.quality_href }}">数据质量</a></span>{% endif %}
         </td>
         <td>{{ run.video_filename }}<span class="sub">{{ run.created_at }}</span></td>
         <td>{{ run.window }}</td>

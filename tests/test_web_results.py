@@ -386,11 +386,15 @@ def test_results_list_and_detail_render_artifacts(tmp_path: Path):
     assert "打开比赛结果" in job.text
     assert "inbox" not in jobs.text
 
-    for page in (quality, export, clubs):
+    for page in (export, clubs):
         assert page.status_code == 200
         assert "即将推出" in page.text
         assert "这一页还没有接到本机网站" in page.text
+    assert quality.status_code == 200
+    assert "数据质量" in quality.text
     assert "质量报告" in quality.text
+    assert "这一页还没有接到本机网站" not in quality.text
+    assert 'href="/quality/view?path=alpha"' in quality.text
     assert "下载 JSONL、CSV 和元数据" in export.text
     assert "俱乐部、球队和名单" in clubs.text
     assert source.read_bytes() == b"source-video-sentinel"

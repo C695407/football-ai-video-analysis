@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 {% if job.status == "succeeded" %}
-<p class="lede">分析进程已经结束。任务页有日志。{% if results_href %}比赛结果可以打开这次运行里已经写好的文件。{% endif %}数据质量和导出还不能在这里打开。</p>
+<p class="lede">分析进程已经结束。任务页有日志。{% if results_href %}比赛结果可以打开这次运行里已经写好的文件。{% endif %}{% if quality_href %}数据质量可以打开已经写好的质量报告。{% endif %}数据导出还不能在这里打开。</p>
 {% elif job.status == "failed" %}
 <p class="lede">分析进程已经退出。失败原因和日志在任务页。</p>
 {% elif job.started %}
@@ -41,6 +41,9 @@
   {% endif %}
   {% if results_href %}
   <a class="button quiet" href="{{ results_href }}">打开比赛结果</a>
+  {% endif %}
+  {% if quality_href %}
+  <a class="button quiet" href="{{ quality_href }}">打开数据质量</a>
   {% endif %}
   <a class="button quiet" href="/library">打开比赛库</a>
   <a class="button quiet" href="/analyze">再填一次</a>

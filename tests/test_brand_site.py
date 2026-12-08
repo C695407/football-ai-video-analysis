@@ -33,10 +33,10 @@ REQUIRED_ASSETS = (
     "assets/workbench-settings.png",
     "assets/workbench-library.png",
     "assets/tracking-stage.svg",
-    "assets/clasico-campnou-full-2010.jpg",
-    "assets/clasico-campnou-2010.jpg",
-    "assets/clasico-players-2011.jpg",
-    "assets/clasico-bernabeu-2019.jpg",
+    "assets/clasico-full-boxes.jpg",
+    "assets/clasico-goal-boxes.jpg",
+    "assets/clasico-players-boxes.jpg",
+    "assets/clasico-bernabeu-boxes.jpg",
 )
 INDEX_SECTIONS = (
     "capabilities",
@@ -154,7 +154,7 @@ def test_product_page_sells_the_outcome_and_labels_the_demo():
     assert "演示" in text
     assert "真实本机输出" in text
     assert "标定完成后显示" in text
-    assert "clasico-campnou-2010.jpg" in text
+    assert "clasico-goal-boxes.jpg" in text
     assert "比赛照片" in text
     assert "heatmap-overview.png" in text
 
@@ -165,8 +165,8 @@ def test_homepage_has_the_required_modules_and_labels_real_output():
     for section_id in INDEX_SECTIONS:
         assert section_id in markup.ids
     assert "真实本机输出" in text
-    assert "clasico-campnou-full-2010.jpg" in text
-    assert "clasico-players-2011.jpg" in text
+    assert "clasico-full-boxes.jpg" in text
+    assert "clasico-players-boxes.jpg" in text
     assert "比赛照片" in text
     assert "职业球队" in text and "青训机构" in text
     assert "足球学校" in text and "赛事分析团队" in text

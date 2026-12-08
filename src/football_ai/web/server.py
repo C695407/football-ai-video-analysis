@@ -45,6 +45,15 @@ from football_ai.web.results import (
     run_directory,
 )
 from football_ai.web.host_guard import HostGuardMiddleware
+from football_ai.web.local_auth import (
+    COOKIE_NAME,
+    HTTP_STATUS,
+    MESSAGES,
+    PAIRING_LABELS,
+    LocalAuthStore,
+    SessionTicket,
+    request_origin_allowed,
+)
 from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
@@ -133,6 +142,7 @@ def create_app(
     engine = CliRunner() if runner is None else runner
     listen_host = DEFAULT_HOST if host is None else host
     listen_port = DEFAULT_PORT if port is None else port
+    store = LocalAuthStore(root)
 
     def render(request: Request, name: str, active: str, status_code: int = 200, **context):
         context["active"] = active
@@ -191,6 +201,7 @@ def create_app(
         values: FormValues,
         errors: tuple[str, ...],
         status_code: int = 200,
+        auth_error: str | None = None,
     ):
         browse: BrowseView | None = None
         if values.browse.strip():
@@ -210,11 +221,25 @@ def create_app(
             errors=errors,
             browse=browse,
             shortcuts=browse_shortcuts(values),
+            session_csrf=store.session_csrf(request.cookies.get(COOKIE_NAME)) or "",
+            needs_pairing=not store.view(request.cookies.get(COOKIE_NAME)).session,
+            auth_error=auth_error,
+            auth_message=MESSAGES[auth_error] if auth_error else "",
         )
 
     async def analyze(request: Request):
         if request.method == "GET":
             return show_analyze(request, values_from_mapping(request.query_params), ())
+        # Mutations require a loopback Origin, a paired session, and the session CSRF.
+        # Reading the library and this form does not. A multipart body is still refused
+        # before it is parsed, so it cannot start a run even after those checks pass.
+        if not _origin_ok(request):
+            return show_analyze(request, FormValues(), (), status_code=403, auth_error="bad_origin")
+        view = store.view(request.cookies.get(COOKIE_NAME))
+        if view.pairing_state == "error":
+            return show_analyze(request, FormValues(), (), status_code=500, auth_error="state_unreadable")
+        if not view.session:
+            return show_analyze(request, FormValues(), (), status_code=401, auth_error="unauthorized")
         posted = await _read_post(request)
         if posted is None:
             return show_analyze(
@@ -230,6 +255,8 @@ def create_app(
                 ("表单太大。请只填写路径和参数，不要把视频内容贴进来。",),
                 status_code=400,
             )
+        if not store.session_csrf_matches(request.cookies.get(COOKIE_NAME), posted.get("csrf", "")):
+            return show_analyze(request, values_from_mapping(posted), (), status_code=403, auth_error="bad_csrf")
         spec, values, errors = parse_start_form(posted, workspace=root, cwd=work_cwd)
         if spec is None:
             return show_analyze(request, values, errors, status_code=400)
@@ -411,26 +438,121 @@ def create_app(
     async def reports(request: Request):
         return product_page(request, "reports.html", "reports", "比赛报告", "Match Reports")
 
-    def _status_payload() -> dict[str, object]:
-        # Pairing tokens are not issued yet. The state is unpaired, not a
-        # pretend connection. GPU detection stays unimplemented.
+    def _status_payload(request: Request) -> dict[str, object]:
+        # GPU detection stays unimplemented. Pairing state is this browser's
+        # record only: no token, hash, or CSRF leaves this payload.
+        view = store.view(request.cookies.get(COOKIE_NAME))
         return {
             "ok": True,
             "listen_host": listen_host,
             "listen_port": listen_port,
             "workspace": str(root),
-            "pairing_state": "unpaired",
-            "session": False,
+            "pairing_state": view.pairing_state,
+            "session": view.session,
             "gpu": "not_implemented",
             "runtime": "local",
         }
 
-    async def local_status(request: Request):
-        response = JSONResponse(_status_payload())
+    def _private(response):
         response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    def _json_error(code: str):
+        response = JSONResponse(
+            {"ok": False, "error": code, "message": MESSAGES[code]},
+            status_code=HTTP_STATUS[code],
+        )
+        return _private(response)
+
+    def _origin_ok(request: Request) -> bool:
+        headers = request.headers
+        return request_origin_allowed(
+            headers.get("origin"),
+            headers.get("referer"),
+            origin_present="origin" in headers,
+            referer_present="referer" in headers,
+            bind_host=listen_host,
+            port=listen_port,
+        )
+
+    def _stamp_session(response, ticket: SessionTicket):
+        # Secure is left off because this host is plain HTTP on loopback.
+        # A Secure cookie would not be stored or sent by the browser.
+        # SameSite=Strict and HttpOnly still apply. The raw session id is not logged.
+        response.set_cookie(
+            COOKIE_NAME,
+            ticket.session_id,
+            max_age=ticket.max_age,
+            path="/",
+            secure=False,
+            httponly=True,
+            samesite="strict",
+        )
+        return response
+
+    def _clear_session(response):
+        response.delete_cookie(COOKIE_NAME, path="/", httponly=True, samesite="strict")
+        return response
+
+    async def local_status(request: Request):
+        return _private(JSONResponse(_status_payload(request)))
+
+    async def pair_start(request: Request):
+        if not _origin_ok(request):
+            return _json_error("bad_origin")
+        ticket = store.start_pairing(request.cookies.get(COOKIE_NAME))
+        if isinstance(ticket, str):
+            return _json_error(ticket)
+        # The token is in this JSON body only. Do not print it.
+        print(
+            "pairing: a one-time token is in the pairing response. It is not written here.",
+            flush=True,
+        )
+        return _private(
+            JSONResponse(
+                {
+                    "ok": True,
+                    "pairing_state": "pending_auth",
+                    "expires_at": ticket.expires_at,
+                    "token": ticket.token,
+                    "csrf": ticket.csrf,
+                }
+            )
+        )
+
+    async def pair_authorize(request: Request):
+        if not _origin_ok(request):
+            return _json_error("bad_origin")
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _json_error("bad_token")
+        # Query parameters are ignored. The token must be in the body.
+        result = store.authorize(posted.get("token", ""), posted.get("csrf", ""))
+        if isinstance(result, str):
+            return _json_error(result)
+        response = JSONResponse(
+            {"ok": True, "pairing_state": "paired", "session": True, "csrf": result.csrf}
+        )
+        return _stamp_session(_private(response), result)
+
+    async def pair_revoke(request: Request):
+        if not _origin_ok(request):
+            return _json_error("bad_origin")
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _json_error("unauthorized")
+        outcome = store.revoke(request.cookies.get(COOKIE_NAME), posted.get("csrf", ""))
+        if outcome is not None:
+            return _json_error(outcome)
+        view = store.view(None)
+        response = JSONResponse(
+            {"ok": True, "pairing_state": view.pairing_state, "session": False}
+        )
+        return _clear_session(_private(response))
+
     async def settings_page(request: Request):
+        view = store.view(request.cookies.get(COOKIE_NAME))
         response = render(
             request,
             "settings.html",
@@ -440,12 +562,11 @@ def create_app(
             workspace=str(root),
             listen_host=listen_host,
             listen_port=listen_port,
-            pairing_state="unpaired",
-            pairing_label="未配对",
+            pairing_state=view.pairing_state,
+            pairing_label=PAIRING_LABELS[view.pairing_state],
             runtime="local",
         )
-        response.headers["Cache-Control"] = "no-store"
-        return response
+        return _private(response)
 
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
@@ -500,6 +621,9 @@ def create_app(
         Route("/match-reports", reports),
         Route("/settings", settings_page),
         Route("/api/local/status", local_status),
+        Route("/api/local/pair/start", pair_start, methods=["POST"]),
+        Route("/api/local/pair/authorize", pair_authorize, methods=["POST"]),
+        Route("/api/local/pair/revoke", pair_revoke, methods=["POST"]),
         Route("/quality", placeholder("quality")),
         Route("/export", placeholder("export")),
         Route("/clubs", placeholder("clubs")),
@@ -514,6 +638,7 @@ def create_app(
     app.state.cwd = work_cwd
     app.state.listen_host = listen_host
     app.state.listen_port = listen_port
+    app.state.auth = store
     return app
 
 

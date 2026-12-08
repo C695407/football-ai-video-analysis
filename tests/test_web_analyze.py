@@ -12,7 +12,7 @@ pytest.importorskip("httpx2")
 
 from football_ai.cli import main
 from football_ai.web.server import create_app
-from tests.local_client import open_client
+from tests.local_client import WorkbenchClient, open_client
 from football_ai.web.workbench import WorkbenchStartError
 from tests.conftest import ffprobe_document, install_ffprobe_json, use_placeholder_stages
 
@@ -36,7 +36,7 @@ def _video(tmp_path: Path, name: str = "broadcast.mp4") -> Path:
 
 
 def _client(tmp_path: Path, runner: FakeRunner | None = None, *, workspace: Path | None = None):
-    return open_client(
+    return WorkbenchClient(
         create_app(tmp_path / "runs" if workspace is None else workspace, runner=runner, cwd=tmp_path)
     )
 
@@ -329,7 +329,7 @@ def test_default_runner_is_used_for_post_and_not_for_get(monkeypatch, tmp_path: 
 
     monkeypatch.setattr("football_ai.web.workbench.subprocess.Popen", fake_popen)
     video = _video(tmp_path)
-    with open_client(create_app(tmp_path / "runs", cwd=tmp_path)) as client:
+    with WorkbenchClient(create_app(tmp_path / "runs", cwd=tmp_path)) as client:
         assert client.get("/analyze").status_code == 200
         assert client.get("/library").status_code == 200
         assert calls == []

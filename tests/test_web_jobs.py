@@ -16,7 +16,7 @@ pytest.importorskip("httpx2")
 
 from football_ai.web.jobs import process_matches_engine
 from football_ai.web.server import create_app
-from tests.local_client import open_client
+from tests.local_client import WorkbenchClient
 from football_ai.web.workbench import parse_start_form, prepare_launch, write_job
 
 ARTIFACTS = {
@@ -92,7 +92,7 @@ def _readonly(root: Path) -> None:
 
 
 def _client(workspace: Path, cwd: Path):
-    return open_client(create_app(workspace, cwd=cwd))
+    return WorkbenchClient(create_app(workspace, cwd=cwd))
 
 
 def _wait_status(path: Path, expected: str) -> dict[str, object]:

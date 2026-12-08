@@ -29,7 +29,15 @@
 </section>
 <section class="panel">
   <h2>安全配对</h2>
-  <p><span class="status wait">未配对</span> 还没有开始本机配对。不要把这一页当成已经配对或已经连接。</p>
+  {% if pairing_state == "paired" %}
+  <p><span class="pill ok">已配对</span> 这台浏览器已经完成本机授权。</p>
+  {% elif pairing_state == "pending_auth" %}
+  <p><span class="status wait">等待授权</span> 配对已经开始，这台浏览器还没有授权。</p>
+  {% elif pairing_state == "error" %}
+  <p><span class="pill bad">出错</span> 本机配对状态无法读取。</p>
+  {% else %}
+  <p><span class="status wait">未配对</span> 还没有开始本机配对。不要把这一页当成已经配对。</p>
+  {% endif %}
 </section>
 <section class="panel">
   <h2>GPU</h2>

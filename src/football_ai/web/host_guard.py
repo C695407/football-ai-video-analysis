@@ -1,8 +1,9 @@
-"""Reject HTTP requests whose Host header is not this process's bind.
+"""Reject HTTP requests whose Host header is not a loopback name on this port.
 
 DNS rebinding points a foreign name at 127.0.0.1 and sends that foreign name
-in Host. The workbench answers only the names :func:`allowed_host_names` lists,
-on the port it was started with. ``X-Forwarded-Host`` is ignored.
+in Host. This check is defense in depth after the process has already refused
+to bind anything except loopback. It does not make a public or wildcard
+socket safe. ``X-Forwarded-Host`` is ignored.
 """
 
 from __future__ import annotations

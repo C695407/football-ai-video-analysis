@@ -11,7 +11,7 @@
     <strong data-listen-port>{{ listen_port }}</strong>
   </article>
   <article class="card fact">
-    <span>安全配对</span>
+    <span>本机授权</span>
     <strong data-pairing="{{ pairing_state }}">{{ pairing_label }}</strong>
   </article>
   <article class="card fact">
@@ -21,14 +21,15 @@
 </section>
 <section class="panel">
   <h2>运行状态</h2>
-  <p data-runtime="{{ runtime }}">本机进程正在提供这个页面。这次启动绑定 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。不传 <code>--host</code> 时不会监听所有网卡。这里报告的是启动参数，不是一块已经连上的显卡。</p>
+  <p data-runtime="{{ runtime }}">本机进程正在提供这个页面。这次启动只绑定回环地址 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。其他设备连不上，即使请求里写了 Host: 127.0.0.1。这里报告的是启动参数，不是一块已经连上的显卡。</p>
 </section>
 <section class="panel">
   <h2>工作区</h2>
   <p>当前工作区 <code data-workspace>{{ workspace }}</code>。比赛库、任务和比赛结果都从这里读取已经写好的运行目录。本页不改这个路径。</p>
 </section>
 <section class="panel">
-  <h2>安全配对</h2>
+  <h2>本机浏览器授权</h2>
+  <p>这是本机浏览器授权，不是云端账号配对。授权只作用于这台电脑上的浏览器，不会登录云端账号。</p>
   {% if notice %}
   <p class="banner">{{ notice }}</p>
   {% endif %}
@@ -38,7 +39,7 @@
   </section>
   {% endif %}
   {% if pairing_state == "paired" %}
-  <p><span class="pill ok">已配对</span> 这台浏览器已经完成本机授权。之后开始分析会带上这次会话。</p>
+  <p><span class="pill ok">已配对</span> 这台浏览器已经完成本机授权，不是云端账号。之后开始分析会带上这次会话。</p>
   <form method="post" action="/settings/pair/revoke">
     <input type="hidden" name="csrf" value="{{ session_csrf }}">
     <button class="button quiet" type="submit">解除配对</button>
@@ -65,7 +66,7 @@
   {% elif pairing_state == "error" %}
   <p><span class="pill bad">出错</span> 本机配对状态无法读取。删除工作区下的 <code>.football-ai/local-auth.json</code> 后可以重新配对。</p>
   {% else %}
-  <p><span class="status wait">未配对</span> 还没有开始本机配对。授权之前，分析工作台不能启动新的分析。</p>
+  <p><span class="status wait">未配对</span> 还没有开始本机浏览器授权。授权之前，分析工作台不能启动新的分析。</p>
   <form method="post" action="/settings/pair/start">
     <button class="button" type="submit">开始配对</button>
   </form>

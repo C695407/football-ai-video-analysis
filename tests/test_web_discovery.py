@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+from football_ai.errors import WebError
 from football_ai.web.discovery import (
     discover_runs,
     export_label,
@@ -256,5 +259,7 @@ def test_workspace_resolution_order(tmp_path: Path, monkeypatch):
 
     host, port = resolve_bind(host=None, port=None, env={})
     assert (host, port) == ("127.0.0.1", 8765)
-    host, port = resolve_bind(host=None, port=None, env={"FOOTBALL_AI_WEB_HOST": "0.0.0.0", "FOOTBALL_AI_WEB_PORT": "9000"})
-    assert (host, port) == ("0.0.0.0", 9000)
+    with pytest.raises(WebError):
+        resolve_bind(host=None, port=None, env={"FOOTBALL_AI_WEB_HOST": "0.0.0.0", "FOOTBALL_AI_WEB_PORT": "9000"})
+    host, port = resolve_bind(host=None, port=None, env={"FOOTBALL_AI_WEB_HOST": "localhost", "FOOTBALL_AI_WEB_PORT": "9000"})
+    assert (host, port) == ("localhost", 9000)

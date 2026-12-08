@@ -105,6 +105,8 @@ def test_product_pages_do_not_invent_a_match(tmp_path: Path):
     assert "data-token" not in settings.text
     assert "已配对" not in settings.text
     assert "0.0.0.0" not in settings.text
+    assert "不是云端账号" in settings.text
+    assert "本机浏览器" in settings.text
 
 
 def test_tracking_links_real_results_without_a_speed(tmp_path: Path):

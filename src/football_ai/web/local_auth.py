@@ -1,7 +1,8 @@
 """Loopback host checks and the on-disk pairing record.
 
-The allowlist is the process bind, not whatever Host a browser sends.
-A page loaded through a rebound DNS name is rejected before a route runs.
+The process may bind only 127.0.0.1, localhost, or ::1. A Host allowlist
+rejects rebound DNS names after that. The Host header is not used to make a
+public or wildcard bind safe; those binds are refused before listen.
 
 Pairing tokens and session ids are stored only as SHA-256 hashes. The raw
 token is returned once to the caller and must not be logged, placed in a URL,
@@ -16,18 +17,17 @@ import hmac
 import json
 import os
 import secrets
+import sys
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Iterator
 
 _LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
-# Wildcard binds accept connections on every interface. They do not widen
-# the Host allowlist: a public listener must still present a loopback Host,
-# otherwise a DNS-rebinding page would pass the check.
-_WILDCARD_BINDS = frozenset({"0.0.0.0", "::"})
 
-_HOST_FORBIDDEN = " \t\r\n,\\/@#?\x00"
+_HOST_FORBIDDEN = " \t\r\n,\\/@#?%\x00"
 
 
 def normalize_bind_host(host: str) -> str:
@@ -40,17 +40,18 @@ def normalize_bind_host(host: str) -> str:
 
 
 def allowed_host_names(bind_host: str) -> frozenset[str]:
-    """Hostnames this process will accept in the Host header.
+    """Hostnames a loopback bind will accept in the Host header.
 
-    A loopback or wildcard bind accepts 127.0.0.1, localhost, and ::1.
-    Any other bind accepts only that exact name. The port is checked separately
-    and must be the port this process was given.
+    The three loopback names are allowed only when this process itself is
+    bound to loopback. A wildcard or public bind allows nothing: the Host
+    header cannot prove the client is on this computer, so it is not used to
+    rescue ``0.0.0.0`` or ``::``. Startup refuses those binds before listen.
+    The allowlist remains as defense in depth against DNS rebinding.
     """
 
-    name = normalize_bind_host(bind_host)
-    if name in _LOOPBACK_NAMES or name in _WILDCARD_BINDS:
+    if normalize_bind_host(bind_host) in _LOOPBACK_NAMES:
         return _LOOPBACK_NAMES
-    return frozenset({name})
+    return frozenset()
 
 
 def parse_host_header(value: str | None) -> tuple[str, int | None] | None:
@@ -74,15 +75,34 @@ def parse_host_header(value: str | None) -> tuple[str, int | None] | None:
             return None
         if rest == "":
             return name, None
-        if not rest.startswith(":") or not rest[1:].isdigit() or len(rest) > 6:
+        if not rest.startswith(":"):
             return None
-        return name, int(rest[1:])
+        number = _canonical_port(rest[1:])
+        if number is None:
+            return None
+        return name, number
     if ":" in value:
         name, separator, port_text = value.rpartition(":")
-        if separator != ":" or not name or not port_text.isdigit() or len(port_text) > 5:
+        if separator != ":" or not name or ":" in name:
             return None
-        return name, int(port_text)
+        number = _canonical_port(port_text)
+        if number is None:
+            return None
+        return name, number
     return value, None
+
+
+def _canonical_port(port_text: str) -> int | None:
+    """Accept a decimal port from 1 to 65535 with no leading zero."""
+
+    if not port_text.isdigit() or len(port_text) > 5:
+        return None
+    if len(port_text) > 1 and port_text.startswith("0"):
+        return None
+    number = int(port_text)
+    if number < 1 or number > 65535:
+        return None
+    return number
 
 
 def host_header_allowed(value: str | None, *, bind_host: str, port: int) -> bool:
@@ -100,37 +120,46 @@ def host_header_allowed(value: str | None, *, bind_host: str, port: int) -> bool
     return name.lower() in allowed_host_names(bind_host)
 
 
-def origin_authority(value: str | None) -> tuple[str, int | None] | None:
+def origin_authority(value: str | None, *, allow_suffix: bool = False) -> tuple[str, int | None] | None:
     """Return ``(host, port)`` from an Origin or Referer value.
 
-    Only ``http`` is accepted. The path, query, and fragment are ignored.
-    A value that is not a single http origin returns ``None``.
+    Only a lowercase ``http://`` scheme is accepted. Userinfo, spaces, and
+    backslashes are rejected. An Origin must be exactly ``http://host[:port]``:
+    a path, query, or fragment makes it malformed. A Referer may keep those
+    suffixes; only its authority is checked. Ports must be canonical (1–65535,
+    no leading zero).
     """
 
     if not isinstance(value, str) or not value or value != value.strip():
         return None
     if any(char in value for char in " \t\r\n\\@\x00"):
         return None
-    scheme, separator, rest = value.partition("://")
-    if separator != "://" or scheme.lower() != "http" or not rest:
+    prefix = "http://"
+    if not value.startswith(prefix):
         return None
-    authority = rest.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-    if not authority:
+    rest = value[len(prefix) :]
+    if not rest or rest.startswith("/"):
         return None
-    return parse_host_header(authority)
+    if allow_suffix:
+        for separator in "/?#":
+            if separator in rest:
+                rest = rest.split(separator, 1)[0]
+                break
+    elif any(separator in rest for separator in "/?#"):
+        return None
+    if not rest:
+        return None
+    return parse_host_header(rest)
 
 
 def origin_value_allowed(value: str | None, *, bind_host: str, port: int) -> bool:
-    """True when an Origin or Referer matches the loopback same-origin allowlist."""
+    """True when ``value`` is a well-formed loopback Origin for this port.
 
-    parsed = origin_authority(value)
-    if parsed is None:
-        return False
-    name, origin_port = parsed
-    effective_port = 80 if origin_port is None else origin_port
-    if effective_port != port:
-        return False
-    return name.lower() in allowed_host_names(bind_host)
+    A path, query, fragment, userinfo, or illegal port is rejected. Referer
+    values, which may include a path, are checked separately.
+    """
+
+    return _authority_allowed(value, bind_host=bind_host, port=port, allow_suffix=False)
 
 
 def request_origin_allowed(
@@ -152,8 +181,19 @@ def request_origin_allowed(
     if origin_present:
         return origin_value_allowed(origin, bind_host=bind_host, port=port)
     if referer_present:
-        return origin_value_allowed(referer, bind_host=bind_host, port=port)
+        return _authority_allowed(referer, bind_host=bind_host, port=port, allow_suffix=True)
     return False
+
+
+def _authority_allowed(value: str | None, *, bind_host: str, port: int, allow_suffix: bool) -> bool:
+    parsed = origin_authority(value, allow_suffix=allow_suffix)
+    if parsed is None:
+        return False
+    name, origin_port = parsed
+    effective_port = 80 if origin_port is None else origin_port
+    if effective_port != port:
+        return False
+    return name.lower() in allowed_host_names(bind_host)
 
 
 # Ten minutes to type or confirm the one-time code. The session outlives it.
@@ -273,6 +313,104 @@ def _secret_equal(left: object, right: object) -> bool:
     return hmac.compare_digest(hash_secret(left), hash_secret(right))
 
 
+STATE_LOCK_NAME = "state.lock"
+INSTANCE_LOCK_NAME = "instance.lock"
+
+
+def _open_lock_handle(path: Path):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    handle = open(path, "a+b")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    handle.seek(0, os.SEEK_END)
+    if handle.tell() == 0:
+        handle.write(b"\0")
+        handle.flush()
+    handle.seek(0)
+    return handle
+
+
+def _flock(handle, *, blocking: bool) -> bool:
+    if sys.platform == "win32":
+        import msvcrt
+
+        mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
+        try:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), mode, 1)
+        except OSError:
+            return False
+        return True
+    import fcntl
+
+    flags = fcntl.LOCK_EX
+    if not blocking:
+        flags |= fcntl.LOCK_NB
+    try:
+        fcntl.flock(handle.fileno(), flags)
+    except OSError:
+        return False
+    return True
+
+
+def _funlock(handle) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        try:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            return
+        return
+    import fcntl
+
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        return
+
+
+class WorkspaceLock:
+    """One live ``football-ai web`` process per workspace.
+
+    The lock is held from just before listen until the server returns. A second
+    process fails before it opens a socket, so two processes cannot write the
+    pairing file at the same time.
+    """
+
+    def __init__(self, workspace: Path) -> None:
+        self.path = workspace / STATE_DIR_NAME / INSTANCE_LOCK_NAME
+        self._handle = None
+
+    def try_acquire(self) -> bool:
+        try:
+            handle = _open_lock_handle(self.path)
+        except OSError:
+            return False
+        if not _flock(handle, blocking=False):
+            handle.close()
+            return False
+        self._handle = handle
+        return True
+
+    def release(self) -> None:
+        handle = self._handle
+        self._handle = None
+        if handle is None:
+            return
+        try:
+            _funlock(handle)
+        finally:
+            handle.close()
+
+
 class LocalAuthStore:
     """One workspace's pairing file.
 
@@ -284,6 +422,25 @@ class LocalAuthStore:
         self.workspace = workspace
         self.path = workspace / STATE_DIR_NAME / STATE_FILE_NAME
         self._lock = threading.Lock()
+
+    @contextmanager
+    def _state_lock(self) -> Iterator[bool]:
+        """Block until this process holds the pairing-file lock."""
+
+        try:
+            handle = _open_lock_handle(self.path.parent / STATE_LOCK_NAME)
+        except OSError:
+            yield False
+            return
+        if not _flock(handle, blocking=True):
+            handle.close()
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            _funlock(handle)
+            handle.close()
 
     def view(self, session_cookie: str | None, now: datetime | None = None) -> AuthView:
         moment = _utcnow() if now is None else now
@@ -324,100 +481,122 @@ class LocalAuthStore:
     def start_pairing(self, session_cookie: str | None, now: datetime | None = None) -> PairingTicket | str:
         moment = _utcnow() if now is None else now
         with self._lock:
-            loaded = self._load()
-            if loaded == "error":
-                return "state_unreadable"
-            data = _blank() if loaded is None else loaded
-            if _session_live(data.get("session"), session_cookie, moment):
-                return "already_paired"
-            token = secrets.token_urlsafe(32)
-            csrf = secrets.token_urlsafe(32)
-            expires = moment + timedelta(seconds=PAIRING_TTL_SECONDS)
-            pairing = {
-                "token_hash": hash_secret(token),
-                "csrf_hash": hash_secret(csrf),
-                "expires_at": _stamp(expires),
-                "created_at": _stamp(moment),
-                "revoked": False,
-                "consumed": False,
-            }
-            data["pairing"] = pairing
-            if not self._write(data):
-                return "state_unreadable"
+            with self._state_lock() as locked:
+                if not locked:
+                    return "state_unreadable"
+                return self._start_locked(session_cookie, moment)
+
+    def _start_locked(self, session_cookie: str | None, moment: datetime) -> PairingTicket | str:
+        loaded = self._load()
+        if loaded == "error":
+            return "state_unreadable"
+        data = _blank() if loaded is None else loaded
+        if _session_live(data.get("session"), session_cookie, moment):
+            return "already_paired"
+        token = secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(32)
+        expires = moment + timedelta(seconds=PAIRING_TTL_SECONDS)
+        pairing = {
+            "token_hash": hash_secret(token),
+            "csrf_hash": hash_secret(csrf),
+            "expires_at": _stamp(expires),
+            "created_at": _stamp(moment),
+            "revoked": False,
+            "consumed": False,
+        }
+        data["pairing"] = pairing
+        if not self._write(data):
+            return "state_unreadable"
         return PairingTicket(token=token, csrf=csrf, expires_at=pairing["expires_at"])
 
     def authorize(self, token: object, csrf: object, now: datetime | None = None) -> SessionTicket | str:
         moment = _utcnow() if now is None else now
+        if not self.path.is_file():
+            return "bad_token"
         with self._lock:
-            loaded = self._load()
-            if loaded == "error":
-                return "state_unreadable"
-            if not isinstance(loaded, dict):
-                return "bad_token"
-            pairing = loaded.get("pairing")
-            if not isinstance(pairing, dict):
-                return "bad_token"
-            if not _match_hash(token, pairing.get("token_hash")):
-                return "bad_token"
-            if pairing.get("revoked") is True:
-                return "revoked"
-            expires = _parse_time(pairing.get("expires_at"))
-            if expires is None or moment > expires:
-                return "expired"
-            if pairing.get("consumed") is True:
-                return "bad_token"
-            if not _match_hash(csrf, pairing.get("csrf_hash")):
-                return "bad_csrf"
-            session_id = secrets.token_urlsafe(32)
-            session_csrf = secrets.token_urlsafe(32)
-            session_expires = moment + timedelta(seconds=SESSION_TTL_SECONDS)
-            pairing["consumed"] = True
-            loaded["pairing"] = pairing
-            loaded["session"] = {
-                "id_hash": hash_secret(session_id),
-                "csrf": session_csrf,
-                "expires_at": _stamp(session_expires),
-                "created_at": _stamp(moment),
-            }
-            if not self._write(loaded):
-                return "state_unreadable"
+            with self._state_lock() as locked:
+                if not locked:
+                    return "state_unreadable"
+                return self._authorize_locked(token, csrf, moment)
+
+    def _authorize_locked(self, token: object, csrf: object, moment: datetime) -> SessionTicket | str:
+        loaded = self._load()
+        if loaded == "error":
+            return "state_unreadable"
+        if not isinstance(loaded, dict):
+            return "bad_token"
+        pairing = loaded.get("pairing")
+        if not isinstance(pairing, dict):
+            return "bad_token"
+        if not _match_hash(token, pairing.get("token_hash")):
+            return "bad_token"
+        if pairing.get("revoked") is True:
+            return "revoked"
+        expires = _parse_time(pairing.get("expires_at"))
+        if expires is None or moment > expires:
+            return "expired"
+        if pairing.get("consumed") is True:
+            return "bad_token"
+        if not _match_hash(csrf, pairing.get("csrf_hash")):
+            return "bad_csrf"
+        session_id = secrets.token_urlsafe(32)
+        session_csrf = secrets.token_urlsafe(32)
+        session_expires = moment + timedelta(seconds=SESSION_TTL_SECONDS)
+        pairing["consumed"] = True
+        loaded["pairing"] = pairing
+        loaded["session"] = {
+            "id_hash": hash_secret(session_id),
+            "csrf": session_csrf,
+            "expires_at": _stamp(session_expires),
+            "created_at": _stamp(moment),
+        }
+        if not self._write(loaded):
+            return "state_unreadable"
         return SessionTicket(session_id=session_id, csrf=session_csrf, max_age=SESSION_TTL_SECONDS)
 
     def revoke(self, session_cookie: str | None, csrf: object, now: datetime | None = None) -> str | None:
         """Revoke the pending code or the current session. ``None`` means success."""
 
         moment = _utcnow() if now is None else now
+        if not self.path.is_file():
+            return "unauthorized"
         with self._lock:
-            loaded = self._load()
-            if loaded == "error":
+            with self._state_lock() as locked:
+                if not locked:
+                    return "state_unreadable"
+                return self._revoke_locked(session_cookie, csrf, moment)
+
+    def _revoke_locked(self, session_cookie: str | None, csrf: object, moment: datetime) -> str | None:
+        loaded = self._load()
+        if loaded == "error":
+            return "state_unreadable"
+        if not isinstance(loaded, dict):
+            return "unauthorized"
+        session = loaded.get("session")
+        if _session_live(session, session_cookie, moment) and isinstance(session, dict):
+            if not _secret_equal(csrf, session.get("csrf")):
+                return "bad_csrf"
+            pairing = loaded.get("pairing")
+            if isinstance(pairing, dict):
+                pairing["revoked"] = True
+                loaded["pairing"] = pairing
+            loaded["session"] = None
+            if not self._write(loaded):
                 return "state_unreadable"
-            if not isinstance(loaded, dict):
-                return "unauthorized"
-            session = loaded.get("session")
-            if _session_live(session, session_cookie, moment) and isinstance(session, dict):
-                if not _secret_equal(csrf, session.get("csrf")):
-                    return "bad_csrf"
-                pairing = loaded.get("pairing")
-                if isinstance(pairing, dict):
-                    pairing["revoked"] = True
-                    loaded["pairing"] = pairing
-                loaded["session"] = None
+            return None
+        pairing = loaded.get("pairing")
+        if isinstance(pairing, dict) and pairing.get("consumed") is not True:
+            if pairing.get("revoked") is True and _match_hash(csrf, pairing.get("csrf_hash")):
+                return None
+            if _match_hash(csrf, pairing.get("csrf_hash")):
+                pairing["revoked"] = True
+                loaded["pairing"] = pairing
                 if not self._write(loaded):
                     return "state_unreadable"
                 return None
-            pairing = loaded.get("pairing")
-            if isinstance(pairing, dict) and pairing.get("consumed") is not True:
-                if pairing.get("revoked") is True and _match_hash(csrf, pairing.get("csrf_hash")):
-                    return None
-                if _match_hash(csrf, pairing.get("csrf_hash")):
-                    pairing["revoked"] = True
-                    loaded["pairing"] = pairing
-                    if not self._write(loaded):
-                        return "state_unreadable"
-                    return None
-                if _pending_shape(pairing):
-                    return "bad_csrf"
-            return "unauthorized"
+            if _pending_shape(pairing):
+                return "bad_csrf"
+        return "unauthorized"
 
     def _load(self) -> dict[str, object] | None | str:
         if not self.path.is_file():

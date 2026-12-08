@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
-from football_ai.errors import MissingWebDependencyError
+from football_ai.errors import MissingWebDependencyError, WebError
 from football_ai.web.brand import BRAND_NAME, BRAND_NAME_EN, BRAND_PRODUCT
 from football_ai.web.discovery import (
     ArtifactFlags,
@@ -45,6 +45,7 @@ from football_ai.web.results import (
     run_directory,
 )
 from football_ai.web.host_guard import HostGuardMiddleware
+from football_ai.web.local_auth import WorkspaceLock
 from football_ai.web.local_auth import (
     COOKIE_NAME,
     HTTP_STATUS,
@@ -54,7 +55,7 @@ from football_ai.web.local_auth import (
     SessionTicket,
     request_origin_allowed,
 )
-from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT
+from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT, require_loopback_bind
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
     BrowseView,
@@ -124,9 +125,13 @@ def create_app(
     when a config path is left blank.
 
     ``host`` and ``port`` are the address this process binds. They default to
-    ``127.0.0.1:8765``. The Host header must match that bind; the app does not
-    open a public listener by itself.
+    ``127.0.0.1:8765``. Only loopback addresses are accepted. The Host header
+    check is defense in depth against DNS rebinding; it does not make a
+    public bind safe, and a public bind is refused before the app is built.
     """
+
+    listen_host = require_loopback_bind(DEFAULT_HOST if host is None else host)
+    listen_port = DEFAULT_PORT if port is None else port
 
     from starlette.applications import Starlette
     from starlette.exceptions import HTTPException
@@ -140,8 +145,6 @@ def create_app(
     root = _absolute(workspace)
     work_cwd = _absolute(Path.cwd() if cwd is None else cwd)
     engine = CliRunner() if runner is None else runner
-    listen_host = DEFAULT_HOST if host is None else host
-    listen_port = DEFAULT_PORT if port is None else port
     store = LocalAuthStore(root)
 
     def render(request: Request, name: str, active: str, status_code: int = 200, **context):
@@ -761,17 +764,33 @@ def _record_error(workspace: Path, launch, message: str) -> None:
 
 
 def serve_local_site(workspace: Path, host: str, port: int) -> None:
-    """Bind the workbench until the process is stopped."""
+    """Bind the workbench on loopback until the process is stopped.
 
+    A non-loopback address is rejected before a socket is opened. One process
+    holds the workspace lock for the whole listen, so a second process cannot
+    start or write the pairing file.
+    """
+
+    bound = require_loopback_bind(host)
+    lock = WorkspaceLock(workspace)
+    if not lock.try_acquire():
+        raise WebError(
+            "Another local workbench is already using this workspace. "
+            "Stop that process before starting a second one. "
+            "Two processes must not write the pairing state at the same time."
+        )
     try:
-        import uvicorn
-    except ImportError as exc:
-        raise MissingWebDependencyError() from exc
-    try:
-        app = create_app(workspace, host=host, port=port)
-    except ImportError as exc:
-        raise MissingWebDependencyError() from exc
-    uvicorn.run(app, host=host, port=port, log_level="info")
+        try:
+            import uvicorn
+        except ImportError as exc:
+            raise MissingWebDependencyError() from exc
+        try:
+            app = create_app(workspace, host=bound, port=port)
+        except ImportError as exc:
+            raise MissingWebDependencyError() from exc
+        uvicorn.run(app, host=bound, port=port, log_level="info")
+    finally:
+        lock.release()
 
 
 def run_href(relative_path: str) -> str:

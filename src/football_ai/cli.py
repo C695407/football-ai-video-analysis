@@ -227,7 +227,11 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument(
         "--host",
         default=None,
-        help="Bind address. Default 127.0.0.1. Overrides FOOTBALL_AI_WEB_HOST.",
+        help=(
+            "Bind address. Only 127.0.0.1, localhost, or ::1. Default 127.0.0.1. "
+            "0.0.0.0, ::, and other addresses are rejected before listen. "
+            "Overrides FOOTBALL_AI_WEB_HOST."
+        ),
     )
     web.add_argument(
         "--port",
@@ -346,7 +350,6 @@ def command_web(args: argparse.Namespace) -> int:
     from football_ai.web.settings import (
         ENV_WORKSPACE,
         format_listen_url,
-        host_is_loopback,
         resolve_bind,
         resolve_workspace_path,
         workspace_from_config,
@@ -377,8 +380,7 @@ def command_web(args: argparse.Namespace) -> int:
     print("note: /jobs shows progress, the log, and failures for analyses started from /analyze.")
     print("note: open /settings in this browser and authorize pairing before starting an analysis.")
     print("note: the pairing token is shown only on that page. It is not printed here.")
-    if not host_is_loopback(host):
-        print("note: the default bind is 127.0.0.1. This host was set explicitly.")
+    print("note: listen is loopback only. Other devices cannot connect, even if they send Host: 127.0.0.1.")
     server.serve_local_site(workspace, host, port)
     return 0
 

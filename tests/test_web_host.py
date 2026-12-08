@@ -208,15 +208,27 @@ def test_malformed_origins_and_illegal_ports_are_rejected():
 
 
 def test_state_lock_blocks_a_second_writer(tmp_path: Path):
-    import fcntl
+    """One open of the pairing lock blocks a second open until it is released.
+
+    The holder and the writer both go through the production helpers. Those
+    helpers call ``msvcrt.locking`` on Windows and ``fcntl.flock`` on
+    Linux/macOS. The writer is another thread and opens its own handle inside
+    ``start_pairing``; it does not lock the handle this test already holds.
+    """
+
     import threading
 
-    from football_ai.web.local_auth import LocalAuthStore
+    from football_ai.web.local_auth import (
+        STATE_DIR_NAME,
+        STATE_LOCK_NAME,
+        LocalAuthStore,
+        _flock,
+        _funlock,
+        _open_lock_handle,
+    )
 
     store = LocalAuthStore(tmp_path)
-    path = tmp_path / ".football-ai" / "state.lock"
-    path.parent.mkdir(mode=0o700)
-    handle = open(path, "a+b")
+    handle = _open_lock_handle(tmp_path / STATE_DIR_NAME / STATE_LOCK_NAME)
     done = threading.Event()
     started = threading.Event()
     box: dict[str, object] = {}
@@ -227,15 +239,16 @@ def test_state_lock_blocks_a_second_writer(tmp_path: Path):
         done.set()
 
     thread = threading.Thread(target=worker, daemon=True)
+    acquired = False
     try:
-        handle.write(b"\0")
-        handle.flush()
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        acquired = _flock(handle, blocking=False)
+        assert acquired is True
         thread.start()
         assert started.wait(2)
         assert done.wait(0.3) is False
     finally:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        if acquired:
+            _funlock(handle)
         handle.close()
     assert done.wait(2)
     thread.join(timeout=2)

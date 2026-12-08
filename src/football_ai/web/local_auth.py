@@ -337,16 +337,30 @@ def _open_lock_handle(path: Path):
 
 
 def _flock(handle, *, blocking: bool) -> bool:
+    """Exclusively lock the first byte of an independent open file handle.
+
+    Linux and macOS use ``fcntl.flock`` on this open-file description, so a
+    second descriptor conflicts even in the same process. Windows uses
+    ``msvcrt.locking`` on that same byte. The C runtime rejects a second lock
+    of the byte from this process and from any other process. ``LK_LOCK`` gives
+    up after about ten seconds, so a blocking wait retries ``LK_NBLCK`` until
+    the other handle releases the byte.
+    """
+
     if sys.platform == "win32":
         import msvcrt
+        import time
 
-        mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
-        try:
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), mode, 1)
-        except OSError:
-            return False
-        return True
+        while True:
+            try:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                if not blocking:
+                    return False
+                time.sleep(0.05)
+                continue
+            return True
     import fcntl
 
     flags = fcntl.LOCK_EX

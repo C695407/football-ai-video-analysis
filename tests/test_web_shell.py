@@ -99,7 +99,11 @@ def test_product_pages_do_not_invent_a_match(tmp_path: Path):
     assert str(tmp_path.resolve()) in settings.text
     assert "尚未实现" in settings.text
     assert "未连接" in settings.text
-    assert "<form" not in settings.text.lower()
+    assert 'data-pairing="unpaired"' in settings.text
+    assert "开始配对" in settings.text
+    assert 'action="/settings/pair/start"' in settings.text
+    assert "data-token" not in settings.text
+    assert "已配对" not in settings.text
     assert "0.0.0.0" not in settings.text
 
 

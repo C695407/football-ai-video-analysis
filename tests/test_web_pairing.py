@@ -296,6 +296,119 @@ def test_analyze_post_requires_session_csrf_and_loopback_origin(tmp_path: Path):
     assert not (workspace / ".jobs").exists()
 
 
+def test_settings_page_pairs_and_reports_failures_without_putting_the_token_in_the_url(tmp_path: Path, capsys):
+    with open_client(create_app(tmp_path)) as client:
+        first = client.get("/settings")
+        assert 'data-pairing="unpaired"' in first.text
+        assert "开始配对" in first.text
+        assert "data-token" not in first.text
+        assert "尚未实现" in first.text
+        forged = client.get("/settings", params={"notice": "<script>authorized</script>"})
+        assert "<script>authorized</script>" not in forged.text
+        assert "已授权这台浏览器" not in forged.text
+        foreign = client.post("/settings/pair/start", headers={"origin": "https://pages.example"})
+        assert foreign.status_code == 403
+        assert 'data-error="bad_origin"' in foreign.text
+        assert "data-token" not in foreign.text
+        started = client.post("/settings/pair/start", headers=ORIGIN)
+        captured = capsys.readouterr()
+        assert started.status_code == 200
+        assert 'data-pairing="pending_auth"' in started.text
+        assert "等待授权" in started.text
+        marker = 'data-token="'
+        token = started.text.split(marker, 1)[1].split('"', 1)[0]
+        assert token
+        assert token not in captured.out
+        assert token not in captured.err
+        assert token not in str(started.request.url)
+        assert f'name="token" value="{token}"' in started.text
+        csrf = started.text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+        refreshed = client.get("/settings")
+        assert "data-token" not in refreshed.text
+        assert token not in refreshed.text
+        assert "重新开始配对" in refreshed.text
+        wrong = client.post(
+            "/settings/pair/authorize",
+            data={"token": "not-the-token", "csrf": csrf},
+            headers=ORIGIN,
+        )
+        assert wrong.status_code == 403
+        assert 'data-error="bad_token"' in wrong.text
+        assert "配对码不正确" in wrong.text
+        assert "data-token" not in wrong.text
+        assert "not-the-token" not in wrong.text
+        path = tmp_path / STATE_DIR_NAME / STATE_FILE_NAME
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["pairing"]["expires_at"] = "2000-01-01T00:00:00+00:00"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        expired = client.post(
+            "/settings/pair/authorize",
+            data={"token": token, "csrf": csrf},
+            headers=ORIGIN,
+        )
+        assert expired.status_code == 403
+        assert 'data-error="expired"' in expired.text
+        assert "配对码已过期" in expired.text
+        assert token not in expired.text
+        restarted = client.post("/settings/pair/start", headers=ORIGIN)
+        assert restarted.status_code == 200
+        new_token = restarted.text.split(marker, 1)[1].split('"', 1)[0]
+        new_csrf = restarted.text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+        assert new_token != token
+        cancelled = client.post(
+            "/settings/pair/revoke",
+            data={"csrf": new_csrf},
+            headers=ORIGIN,
+            follow_redirects=False,
+        )
+        assert cancelled.status_code == 303
+        assert cancelled.headers["location"] == "/settings?notice=revoked"
+        assert new_token not in cancelled.headers["location"]
+        blocked = client.post(
+            "/api/local/pair/authorize",
+            data={"token": new_token, "csrf": new_csrf},
+            headers=ORIGIN,
+        )
+        assert blocked.status_code == 403
+        assert blocked.json()["error"] == "revoked"
+        again = client.post("/settings/pair/start", headers=ORIGIN)
+        final_token = again.text.split(marker, 1)[1].split('"', 1)[0]
+        final_csrf = again.text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+        authorized = client.post(
+            "/settings/pair/authorize",
+            data={"token": final_token, "csrf": final_csrf},
+            headers=ORIGIN,
+            follow_redirects=False,
+        )
+        assert authorized.status_code == 303
+        assert authorized.headers["location"] == "/settings?notice=authorized"
+        assert final_token not in authorized.headers["location"]
+        cookie = authorized.headers["set-cookie"].lower()
+        assert "httponly" in cookie
+        assert "samesite=strict" in cookie
+        page = client.get("/settings?notice=authorized")
+        assert 'data-pairing="paired"' in page.text
+        assert "已配对" in page.text
+        assert "已授权这台浏览器" in page.text
+        assert "解除配对" in page.text
+        assert final_token not in page.text
+        assert "data-token" not in page.text
+        assert client.cookies[COOKIE_NAME] not in page.text
+        assert "尚未实现" in page.text
+        session_csrf = page.text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+        removed = client.post(
+            "/settings/pair/revoke",
+            data={"csrf": session_csrf},
+            headers=ORIGIN,
+            follow_redirects=False,
+        )
+        assert removed.status_code == 303
+        cleared = client.get(removed.headers["location"])
+        assert 'data-pairing="unpaired"' in cleared.text
+        assert "已撤销本机配对" in cleared.text
+        assert "开始配对" in cleared.text
+
+
 def test_a_restarted_process_drops_an_expired_session(tmp_path: Path):
     with open_client(create_app(tmp_path)) as client:
         started = _start(client)

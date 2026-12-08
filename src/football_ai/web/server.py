@@ -551,12 +551,28 @@ def create_app(
         )
         return _clear_session(_private(response))
 
-    async def settings_page(request: Request):
+    def _settings_page(
+        request: Request,
+        *,
+        pairing_token: str = "",
+        pairing_csrf: str = "",
+        error_code: str | None = None,
+        status_code: int = 200,
+    ):
         view = store.view(request.cookies.get(COOKIE_NAME))
+        notice_code = request.query_params.get("notice", "")
+        # Only fixed notices are shown, and only when they match this browser's state.
+        # The query value itself is never copied into the page.
+        notice = ""
+        if not pairing_token and not error_code and notice_code == "authorized" and view.session:
+            notice = "已授权这台浏览器。"
+        elif not pairing_token and not error_code and notice_code == "revoked" and not view.session:
+            notice = "已撤销本机配对。"
         response = render(
             request,
             "settings.html",
             "settings",
+            status_code=status_code,
             title="设置",
             eyebrow="Settings",
             workspace=str(root),
@@ -565,8 +581,57 @@ def create_app(
             pairing_state=view.pairing_state,
             pairing_label=PAIRING_LABELS[view.pairing_state],
             runtime="local",
+            pairing_token=pairing_token,
+            pairing_csrf=pairing_csrf,
+            session_csrf=store.session_csrf(request.cookies.get(COOKIE_NAME)) or "",
+            error_code=error_code or "",
+            error_message=MESSAGES[error_code] if error_code else "",
+            notice=notice,
         )
+        response.headers["Referrer-Policy"] = "same-origin"
         return _private(response)
+
+    async def settings_page(request: Request):
+        return _settings_page(request)
+
+    async def settings_pair_start(request: Request):
+        if not _origin_ok(request):
+            return _settings_page(request, error_code="bad_origin", status_code=403)
+        ticket = store.start_pairing(request.cookies.get(COOKIE_NAME))
+        if isinstance(ticket, str):
+            return _settings_page(request, error_code=ticket, status_code=HTTP_STATUS[ticket])
+        print(
+            "pairing: a one-time token is on the settings page. It is not written here.",
+            flush=True,
+        )
+        return _settings_page(request, pairing_token=ticket.token, pairing_csrf=ticket.csrf)
+
+    async def settings_pair_authorize(request: Request):
+        if not _origin_ok(request):
+            return _settings_page(request, error_code="bad_origin", status_code=403)
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _settings_page(request, error_code="bad_token", status_code=HTTP_STATUS["bad_token"])
+        result = store.authorize(posted.get("token", ""), posted.get("csrf", ""))
+        if isinstance(result, str):
+            # Do not render the submitted token again.
+            return _settings_page(request, error_code=result, status_code=HTTP_STATUS[result])
+        response = RedirectResponse("/settings?notice=authorized", status_code=303)
+        response.headers["Referrer-Policy"] = "same-origin"
+        return _stamp_session(_private(response), result)
+
+    async def settings_pair_revoke(request: Request):
+        if not _origin_ok(request):
+            return _settings_page(request, error_code="bad_origin", status_code=403)
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _settings_page(request, error_code="unauthorized", status_code=401)
+        outcome = store.revoke(request.cookies.get(COOKIE_NAME), posted.get("csrf", ""))
+        if outcome is not None:
+            return _settings_page(request, error_code=outcome, status_code=HTTP_STATUS[outcome])
+        response = RedirectResponse("/settings?notice=revoked", status_code=303)
+        response.headers["Referrer-Policy"] = "same-origin"
+        return _clear_session(_private(response))
 
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
@@ -620,6 +685,9 @@ def create_app(
         Route("/reports", reports),
         Route("/match-reports", reports),
         Route("/settings", settings_page),
+        Route("/settings/pair/start", settings_pair_start, methods=["POST"]),
+        Route("/settings/pair/authorize", settings_pair_authorize, methods=["POST"]),
+        Route("/settings/pair/revoke", settings_pair_revoke, methods=["POST"]),
         Route("/api/local/status", local_status),
         Route("/api/local/pair/start", pair_start, methods=["POST"]),
         Route("/api/local/pair/authorize", pair_authorize, methods=["POST"]),

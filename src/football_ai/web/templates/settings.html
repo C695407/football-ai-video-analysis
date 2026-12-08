@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="lede">这里显示这次本机进程的监听地址、工作区和运行状态。安全配对还没有开始，GPU 探测也还没有接入。</p>
+<p class="lede">这里显示这次本机进程的监听地址、工作区和配对状态。GPU 探测还没有接入，不会显示显卡名称。</p>
 <section class="facts">
   <article class="card fact">
     <span>监听地址</span>
@@ -29,14 +29,46 @@
 </section>
 <section class="panel">
   <h2>安全配对</h2>
+  {% if notice %}
+  <p class="banner">{{ notice }}</p>
+  {% endif %}
+  {% if error_code %}
+  <section class="alert" role="alert">
+    <p data-error="{{ error_code }}">{{ error_message }}</p>
+  </section>
+  {% endif %}
   {% if pairing_state == "paired" %}
-  <p><span class="pill ok">已配对</span> 这台浏览器已经完成本机授权。</p>
+  <p><span class="pill ok">已配对</span> 这台浏览器已经完成本机授权。之后开始分析会带上这次会话。</p>
+  <form method="post" action="/settings/pair/revoke">
+    <input type="hidden" name="csrf" value="{{ session_csrf }}">
+    <button class="button quiet" type="submit">解除配对</button>
+  </form>
+  {% elif pairing_token %}
+  <p><span class="status wait">等待授权</span> 请核对下面的一次性配对码，然后授权这台浏览器。</p>
+  <p>一次性配对码</p>
+  <p><code data-token="{{ pairing_token }}">{{ pairing_token }}</code></p>
+  <p class="hint">这个配对码只出现这一次，不会放进地址栏，也不会写进命令行。离开本页后再打开设置，需要重新开始配对。</p>
+  <form method="post" action="/settings/pair/authorize">
+    <input type="hidden" name="token" value="{{ pairing_token }}">
+    <input type="hidden" name="csrf" value="{{ pairing_csrf }}">
+    <button class="button" type="submit">授权这台浏览器</button>
+  </form>
+  <form method="post" action="/settings/pair/revoke">
+    <input type="hidden" name="csrf" value="{{ pairing_csrf }}">
+    <button class="button quiet" type="submit">取消这次配对</button>
+  </form>
   {% elif pairing_state == "pending_auth" %}
-  <p><span class="status wait">等待授权</span> 配对已经开始，这台浏览器还没有授权。</p>
+  <p><span class="status wait">等待授权</span> 配对已经开始。配对码只在开始配对的那一页显示一次。</p>
+  <form method="post" action="/settings/pair/start">
+    <button class="button" type="submit">重新开始配对</button>
+  </form>
   {% elif pairing_state == "error" %}
-  <p><span class="pill bad">出错</span> 本机配对状态无法读取。</p>
+  <p><span class="pill bad">出错</span> 本机配对状态无法读取。删除工作区下的 <code>.football-ai/local-auth.json</code> 后可以重新配对。</p>
   {% else %}
-  <p><span class="status wait">未配对</span> 还没有开始本机配对。不要把这一页当成已经配对。</p>
+  <p><span class="status wait">未配对</span> 还没有开始本机配对。授权之前，分析工作台不能启动新的分析。</p>
+  <form method="post" action="/settings/pair/start">
+    <button class="button" type="submit">开始配对</button>
+  </form>
   {% endif %}
 </section>
 <section class="panel">
@@ -45,6 +77,6 @@
 </section>
 <section class="panel">
   <h2>视频与云端</h2>
-  <p>视频留在这台电脑，不通过这个工作台上传。云端不做这里的 AI 计算。分析仍由本机上的现有引擎完成。</p>
+  <p>视频留在这台电脑，不通过这个工作台上传。云端不做这里的 AI 计算。公开网站不会请求这个本机接口。分析仍由本机上的现有引擎完成。</p>
 </section>
 {% endblock %}

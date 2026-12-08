@@ -34,6 +34,8 @@ def test_web_command_uses_the_flag_and_loopback(monkeypatch, tmp_path: Path, cap
     assert f"workspace: {workspace.resolve()}" in output
     assert "url: http://127.0.0.1:8765/" in output
     assert "does not start a run" in output
+    assert "the pairing token is shown only on that page" in output
+    assert "It is not printed here." in output
 
 
 def test_web_command_prefers_the_flag_over_env_and_a_broken_config(monkeypatch, tmp_path: Path, capsys):

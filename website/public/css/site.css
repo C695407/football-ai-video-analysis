@@ -782,9 +782,122 @@ a.text-link { color: var(--navy); font-weight: 650; }
 
 .panel-block .fine a,
 .pitch-photo figcaption a,
-.match-photo figcaption a {
+.match-photo figcaption a,
+.stage-credit a,
+.match-band figcaption a {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.stage-photo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.stage-campnou { object-position: 72% 40%; }
+.stage-bernabeu { object-position: center 52%; }
+.stage-goal { object-position: center 58%; }
+.stage-players { object-position: center 46%; }
+
+.stage-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(90deg, #0A0A0A 0%, rgba(10, 10, 10, 0.94) 36%, rgba(10, 10, 10, 0.5) 54%, rgba(10, 10, 10, 0.08) 78%),
+    linear-gradient(180deg, rgba(10, 10, 10, 0) 72%, rgba(10, 10, 10, 0.72) 100%);
+}
+
+.stage-deep .stage-shade {
+  background:
+    linear-gradient(90deg, #0A0A0A 0%, rgba(10, 10, 10, 0.92) 40%, rgba(10, 10, 10, 0.42) 64%, rgba(10, 10, 10, 0.16) 100%),
+    linear-gradient(180deg, rgba(10, 10, 10, 0.08) 0%, rgba(10, 10, 10, 0.28) 100%);
+}
+
+.stage .hero-inner,
+.stage .wrap,
+.stage .facts,
+.stage-credit { position: relative; z-index: 2; }
+
+.hero.stage .hero-inner {
+  grid-template-columns: minmax(0, 36rem);
+  padding-bottom: 24px;
+}
+
+.page-hero.stage {
+  min-height: 520px;
+  padding-top: 64px;
+  padding-bottom: 8px;
+}
+
+.page-hero.stage h1 { max-width: 13em; }
+
+.stage .facts {
+  width: 100%;
+  margin: 0;
+  padding: 22px max(16px, calc((100% - var(--max)) / 2)) 48px;
+  background: #0A0A0A;
+}
+
+.stage-credit {
+  width: min(28rem, calc(100% - 48px));
+  margin: 4px 0 0 max(24px, calc((100% - var(--max)) / 2));
+  padding: 0 0 22px;
+  color: #C0C5CE;
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.match-band {
+  margin: 0;
+  background: #0A0A0A;
+}
+
+.match-band img {
+  display: block;
+  width: 100%;
+  height: min(480px, 58vw);
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.match-band figcaption {
+  width: min(var(--max), calc(100% - 48px));
+  margin: 0 auto;
+  padding: 12px 0 20px;
+  color: #B7BEC8;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .stage-photo {
+    position: relative;
+    inset: auto;
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+  .stage-shade { display: none; }
+  .hero.stage .hero-inner { grid-template-columns: 1fr; }
+  .page-hero.stage { min-height: 0; padding-top: 36px; }
+  .stage-credit {
+    width: min(28rem, calc(100% - 32px));
+    margin-left: 16px;
+  }
+  .match-band img { height: auto; object-fit: contain; }
 }
 
 .tags {

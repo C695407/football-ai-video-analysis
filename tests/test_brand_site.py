@@ -36,6 +36,7 @@ REQUIRED_ASSETS = (
     "assets/clasico-campnou-full-2010.jpg",
     "assets/clasico-campnou-2010.jpg",
     "assets/clasico-players-2011.jpg",
+    "assets/clasico-bernabeu-2019.jpg",
 )
 INDEX_SECTIONS = (
     "capabilities",
@@ -165,6 +166,7 @@ def test_homepage_has_the_required_modules_and_labels_real_output():
         assert section_id in markup.ids
     assert "真实本机输出" in text
     assert "clasico-campnou-full-2010.jpg" in text
+    assert "clasico-players-2011.jpg" in text
     assert "比赛照片" in text
     assert "职业球队" in text and "青训机构" in text
     assert "足球学校" in text and "赛事分析团队" in text

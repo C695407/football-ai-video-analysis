@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -149,15 +150,29 @@ def test_match_analysis_alias_is_the_existing_workbench(tmp_path: Path):
     assert 'type="file"' not in page.text
 
 
-def test_brand_site_is_static_and_does_not_point_at_loopback():
+def test_brand_site_is_static_and_opens_only_the_local_workbench():
     pages = sorted(PUBLIC.glob("*.html"))
     names = {page.name for page in pages}
-    assert names >= {"index.html", "product.html", "about.html", "start.html", "download.html"}
-    banned = ("localhost", "127.0.0.1", "0.0.0.0", "http://", "https://")
+    assert names >= {
+        "index.html",
+        "product.html",
+        "technology.html",
+        "solutions.html",
+        "about.html",
+        "start.html",
+        "download.html",
+    }
     for page in pages:
-        text = page.read_text(encoding="utf-8").lower()
-        for token in banned:
-            assert token not in text
+        text = page.read_text(encoding="utf-8")
+        lowered = text.lower()
+        assert "localhost" not in lowered
+        assert "0.0.0.0" not in lowered
+        assert "127.0.0.1:8765" in text
+        for match in re.findall(r"https?://[^\s\"'<]+", text, flags=re.I):
+            allowed = match.startswith("http://127.0.0.1:8765") or match.startswith(
+                ("https://commons.wikimedia.org/", "https://creativecommons.org/licenses/")
+            )
+            assert allowed, f"{page.name} -> {match}"
         assert 'href="css/site.css"' in text or "href='css/site.css'" in text
     download = (PUBLIC / "download.html").read_text(encoding="utf-8")
     assert "尚未提供" in download

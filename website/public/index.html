@@ -4,54 +4,349 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-brand-title="home">哲诚足球 AI 平台</title>
-  <meta name="description" content="哲诚足球 AI 平台。比赛视频在客户本机分析，不上传云端。">
-  <link rel="stylesheet" href="css/site.css">
+  <meta name="description" content="哲诚足球 AI 平台跑在你的电脑上，也跑在客户的电脑上。球员检测、追踪、球场坐标和跑动都在本机完成。公网站不接收视频。">
+  <meta name="theme-color" content="#090A0C">
+  <meta property="og:title" content="哲诚足球 AI 平台">
+  <meta property="og:description" content="本机运行的足球转播分析。工作台地址是 127.0.0.1:8765。公网站不接收视频，也不做计算。">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
   <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
+  <a class="skip" href="#content">跳到内容</a>
   <header class="site-header">
-    <a class="brand" href="index.html">
-      <span class="mark" aria-hidden="true">哲</span>
-      <span>
-        <strong data-brand="name">哲诚</strong>
-        <small data-brand="nameEn">Zhecheng</small>
-      </span>
-    </a>
-    <nav>
-      <a href="index.html" aria-current="page">首页</a>
-      <a href="product.html">产品</a>
-      <a href="about.html">关于</a>
-      <a href="start.html">进入分析</a>
-      <a href="download.html">安装包</a>
-    </nav>
-  </header>
-  <main>
-    <p class="eyebrow" data-brand="nameEn">Zhecheng</p>
-    <h1><span data-brand="name">哲诚</span>足球 AI 平台</h1>
-    <p class="lede" data-brand="tagline">电视转播比赛的分析在客户本机完成。视频不上传，云端不做 AI 计算。</p>
-    <div class="actions">
-      <a class="button" href="start.html">进入分析</a>
-      <a class="button quiet" href="product.html">查看产品</a>
+    <div class="header-bar">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">哲</span>
+        <span>
+          <strong data-brand="name">哲诚</strong>
+          <small data-brand="nameEn">Zhecheng</small>
+        </span>
+      </a>
+      <input class="nav-toggle" id="nav-toggle" type="checkbox">
+      <label class="nav-button" for="nav-toggle"><span class="when-closed">菜单</span><span class="when-open">关闭</span></label>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="product.html"><span class="zh">产品</span><span class="en">Product</span></a>
+        <a href="technology.html"><span class="zh">技术能力</span><span class="en">Technology</span></a>
+        <a href="solutions.html"><span class="zh">解决方案</span><span class="en">Solutions</span></a>
+        <a href="about.html"><span class="zh">关于我们</span><span class="en">About</span></a>
+        <a class="nav-cta" href="start.html"><span class="zh">进入平台</span><span class="en">Open</span></a>
+      </nav>
     </div>
-    <section class="grid">
-      <article class="card">
-        <h2>本机分析</h2>
-        <p>检测、追踪、跑动和报告在客户电脑上的本机组件里完成，沿用现有分析引擎。</p>
-      </article>
-      <article class="card">
-        <h2>视频不上传</h2>
-        <p>比赛视频留在客户自己的电脑上。这个网站不接收视频，也没有上传入口。</p>
-      </article>
-      <article class="card">
-        <h2>云端不计算</h2>
-        <p>公网页只做品牌、产品说明和安装引导。云端不跑检测，也不出球员轨迹。</p>
-      </article>
+  </header>
+  <main id="content">
+    <section class="hero stage">
+      <div class="stage-shade" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <div>
+          <p class="eyebrow">Zhecheng · Local</p>
+          <h1>足球分析，<br>算在这台电脑里。</h1>
+          <p class="lede">同一套<span data-brand="product">哲诚足球 AI 平台</span>可以装在你的电脑上，也可以装在客户的电脑上。球员检测、追踪、球场坐标、速度和跑动，都在启动程序的那台电脑里完成。视频不上传，公网站不做计算。</p>
+          <div class="actions">
+            <a class="button" href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">打开本机工作台</a>
+            <a class="button quiet" href="start.html">查看启动步骤</a>
+          </div>
+          <p class="fine">工作台地址是 <a class="text-link url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>。程序在哪台电脑启动，就只能在那台电脑的浏览器里打开。还没启动时，按钮会打不开，先看启动步骤。公网站没有账号，也没有口令。</p>
+        </div>
+      </div>
+      <img class="stage-photo stage-spain" src="assets/wc-spain-belgium-2026.jpg" width="2560" height="1920" alt="2026年7月10日洛杉矶，西班牙对比利时。世界杯比赛照片，几名球员身上画了示意框。">
+      <p class="stage-credit">2026年7月10日，洛杉矶，西班牙对比利时，世界杯。比赛照片，框画在几名球员身上。照片：<a href="https://commons.wikimedia.org/?curid=195478955">Alexis Doine</a>，CC0，已缩小，并加了示意框。</p>
+      <ul class="facts">
+        <li><strong class="url">127.0.0.1:8765</strong>本机工作台。你的电脑和客户的电脑用的是这一个地址。</li>
+        <li><strong>视频不出这台电脑</strong>浏览器只提交路径，不上传比赛。</li>
+        <li><strong>公网站不做计算</strong>这里没有分析接口，也不保存客户录像。</li>
+      </ul>
+    </section>
+
+    <section class="section" id="capabilities">
+      <header class="section-head">
+        <p class="eyebrow">Capabilities</p>
+        <h2>从转播画面里读出人和球</h2>
+        <p>下面四项是本机引擎现在会做的事。标定失败就留空，不把缺了的数写成 0，也不外推画面外面的人。</p>
+      </header>
+      <div class="grid-4">
+        <article class="card">
+          <span class="index">01</span>
+          <h3>球员检测</h3>
+          <p>从转播画面里标出球员、门将、裁判和球。框还在图像像素上。模型在客户电脑上跑。</p>
+        </article>
+        <article class="card">
+          <span class="index">02</span>
+          <h3>球员追踪</h3>
+          <p>镜头内把同一个人接起来。切镜头以后再做身份关联，不把两个机位粘成一条轨迹。球和人不共用编号。</p>
+        </article>
+        <article class="card">
+          <span class="index">03</span>
+          <h3>球场坐标</h3>
+          <p>白线标定成功时，把脚点投到 105 米 × 68 米的球场上。特写、拟合失败或质量不够时，坐标留空。</p>
+        </article>
+        <article class="card">
+          <span class="index">04</span>
+          <h3>速度和跑动</h3>
+          <p>距离是米，速度是米/秒，另外统计冲刺。只在已经标定的坐标上计算。没有米制轨迹时，这些数留空。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="visual">
+      <header class="section-head">
+        <p class="eyebrow">Product</p>
+        <h2>看得到的，都标了来源</h2>
+        <p>首屏是 2026 年世界杯西班牙对比利时，下面的通栏是 2022 年世界杯葡萄牙对韩国，整块球场都在画面里。几名球员身上画了示意框。热力图和工作台截图来自本机程序。数据结构表故意留空。</p>
+      </header>
+
+      <div class="visual-block">
+        <h3>真实热力图</h3>
+        <p>真实本机输出示意。这四张图是本机引擎写进运行目录的 PNG，来自一次约 20 秒的短窗分析，不是整场比赛的指标。颜色越亮，这一窗里的落点越集中。平面是球场的米，不是画面像素。远端边线在图的上方。图里的绿色是热力图原图的球场底色，网站界面本身不用绿色。</p>
+        <div class="switcher">
+          <input type="radio" name="heat" id="heat-overview" checked>
+          <input type="radio" name="heat" id="heat-t0">
+          <input type="radio" name="heat" id="heat-t1">
+          <input type="radio" name="heat" id="heat-e11">
+          <div class="switcher-bar" role="radiogroup" aria-label="热力图">
+            <label for="heat-overview">全场</label>
+            <label for="heat-t0">T0-#10</label>
+            <label for="heat-t1">T1-#17</label>
+            <label for="heat-e11">E11</label>
+          </div>
+          <figure class="shot shot-overview">
+            <img class="heat-img" src="assets/heatmap-overview.png" width="420" height="272" alt="全场热力图，真实本机输出示意。深色球场上有一块较亮的落点。">
+            <figcaption>全场热力图。真实本机输出示意，约 20 秒分析窗，不是整场比赛。</figcaption>
+          </figure>
+          <figure class="shot shot-t0">
+            <img class="heat-img" src="assets/player_T0-_10.png" width="420" height="272" alt="球员 T0-#10 的热力图，真实本机输出示意。">
+            <figcaption>T0-#10。队伍 0、球衣号码 10。真实本机输出示意。</figcaption>
+          </figure>
+          <figure class="shot shot-t1">
+            <img class="heat-img" src="assets/player_T1-_17.png" width="420" height="272" alt="球员 T1-#17 的热力图，真实本机输出示意。">
+            <figcaption>T1-#17。队伍 1、球衣号码 17。真实本机输出示意。</figcaption>
+          </figure>
+          <figure class="shot shot-e11">
+            <img class="heat-img" src="assets/player_E11.png" width="420" height="272" alt="身份键 E11 的热力图，真实本机输出示意。号码未被接受。">
+            <figcaption>E11。号码没有被接受时使用的身份键。真实本机输出示意。</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="visual-block">
+        <h3>真实工作台界面</h3>
+        <p>下面是本机程序的真实截图，不是画出来的后台。工作区是空的，所以运行数是 0，这不是一场比赛的成绩。图中的目录只属于截图那台电脑。设置页里的显卡写着不可用，是因为那台电脑没有安装 PyTorch，不代表客户电脑上的探测结果。</p>
+        <div class="switcher">
+          <input type="radio" name="shot" id="shot-home" checked>
+          <input type="radio" name="shot" id="shot-analyze">
+          <input type="radio" name="shot" id="shot-settings">
+          <input type="radio" name="shot" id="shot-library">
+          <div class="switcher-bar" role="radiogroup" aria-label="工作台界面">
+            <label for="shot-home">仪表盘</label>
+            <label for="shot-analyze">分析工作台</label>
+            <label for="shot-settings">设置</label>
+            <label for="shot-library">比赛库</label>
+          </div>
+          <figure class="shot shot-home">
+            <img src="assets/workbench-home.png" width="1440" height="900" alt="哲诚本机工作台仪表盘截图。工作区为空，运行、质量报告和标准轨迹都是 0。">
+            <figcaption>真实界面。空工作区，运行数为 0。不是比赛数据。</figcaption>
+          </figure>
+          <figure class="shot shot-analyze">
+            <img src="assets/workbench-analyze.png" width="1440" height="900" alt="分析工作台截图。页面要求填写这台电脑上的视频路径，并提示先完成本机配对。">
+            <figcaption>真实界面。视频栏填的是本机路径，没有上传控件。</figcaption>
+          </figure>
+          <figure class="shot shot-settings">
+            <img src="assets/workbench-settings.png" width="1440" height="900" alt="设置页截图。监听地址是 127.0.0.1，端口 8765，本机授权未配对，显卡不可用。">
+            <figcaption>真实界面。地址是 127.0.0.1:8765。未配对是这台浏览器还没授权。显卡不可用只属于这次截图环境。</figcaption>
+          </figure>
+          <figure class="shot shot-library">
+            <img src="assets/workbench-library.png" width="1440" height="900" alt="比赛库截图。空状态写着这个工作区里还没有分析运行。">
+            <figcaption>真实界面。比赛库为空，因为目录里还没有运行结果。</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="visual-block">
+        <h3>报告里有哪些列</h3>
+        <p>独立的数据分析图表还没有做。本机比赛报告会列出这些列。下表是结构示意，单元格留空，不是一场比赛的数字。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>球员</th><th>距离 (m)</th><th>最高速度 (m/s)</th><th>冲刺次数</th><th>热力图</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>留空</td><td>留空</td><td>留空</td><td>留空</td><td>有文件才显示</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="architecture">
+      <div class="section">
+        <header class="section-head">
+          <p class="eyebrow">Architecture</p>
+          <h2>算力、录像和结果都留在本地</h2>
+          <p>公网站只做说明和入口。分析架构在客户自己的电脑上。</p>
+        </header>
+        <div class="grid-3">
+          <article class="card">
+            <h3>本地 GPU</h3>
+            <p>有 CUDA 时用 GPU，并在显卡上使用半精度。没有 CUDA 时改用 CPU，实际仍是单精度，不假装自己在用显卡。设置页只报告这台电脑上 PyTorch 看得到的设备。</p>
+          </article>
+          <article class="card">
+            <h3>客户本地视频</h3>
+            <p>工作台接收的是路径，不是文件内容。比赛可以是 MP4、MOV、MKV、AVI 或 TS。这个网站没有上传框，也不能替客户打开另一台电脑上的录像。</p>
+          </article>
+          <article class="card">
+            <h3>数据安全</h3>
+            <p>程序默认只听 127.0.0.1，并拒绝绑到所有网卡。本机配对只授权这一台浏览器，不会变成云端账号。运行目录留在工作区里。</p>
+          </article>
+        </div>
+        <p><a class="text-link" href="technology.html">技术与安全的完整说明</a></p>
+      </div>
+    </section>
+
+    <section class="section" id="flow">
+      <header class="section-head">
+        <p class="eyebrow">Workflow</p>
+        <h2>在这台电脑上，五步进到结果</h2>
+        <p>安装包还没有发布。现在能工作的方式，是在你的电脑或客户的电脑上启动本机程序。</p>
+      </header>
+      <ol class="steps">
+        <li class="step">
+          <span class="index">01</span>
+          <h3>安装本机组件</h3>
+          <p>在仓库根目录安装网页组件并启动。不要为了只打开工作台去重装整套深度学习环境。</p>
+          <p><a href="start.html#install">启动步骤</a></p>
+        </li>
+        <li class="step">
+          <span class="index">02</span>
+          <h3>检测设备</h3>
+          <p>打开设置。页面写出监听地址、工作区，以及这台电脑的显卡探测。</p>
+          <p><a href="start.html#device">设备说明</a></p>
+        </li>
+        <li class="step">
+          <span class="index">03</span>
+          <h3>选择视频</h3>
+          <p>填写这台电脑上的转播文件路径，或先浏览文件夹再点文件名。</p>
+          <p><a href="start.html#video">路径怎么填</a></p>
+        </li>
+        <li class="step">
+          <span class="index">04</span>
+          <h3>开始分析</h3>
+          <p>先完成本机配对，再启动已有的分析引擎。配对码只出现在这台电脑上。</p>
+          <p><a href="start.html#run">配对与启动</a></p>
+        </li>
+        <li class="step">
+          <span class="index">05</span>
+          <h3>查看结果</h3>
+          <p>在比赛结果里看轨迹、跑动、热力图，以及已经生成的标注视频。</p>
+          <p><a href="start.html#results">结果在哪里</a></p>
+        </li>
+      </ol>
+    </section>
+
+    <figure class="match-band">
+      <img class="band-portugal" src="assets/wc-portugal-korea-2022.jpg" width="2560" height="1151" alt="2022年12月2日多哈，葡萄牙对韩国。整块球场都在画面里，几名球员身上画了示意框。">
+      <figcaption>2022年12月2日，多哈教育城球场，葡萄牙对韩国，世界杯。整块球场都在这一帧里。示意框画在几名球员身上。照片：<a href="https://commons.wikimedia.org/wiki/File:Education_city_stadium_(Portugal_Vs_Korea_Republic_Match).jpg">Mohammed Sardar/Kushared</a>，<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>，已缩小，并加了示意框。</figcaption>
+    </figure>
+
+    <section class="section" id="audiences">
+      <header class="section-head">
+        <p class="eyebrow">Use</p>
+        <h2>适合把录像留在自己电脑上的人</h2>
+        <p>这些是适用对象，不是客户名单，也没有合作案例。我们不编造已经签约的球队或学校。</p>
+      </header>
+      <div class="grid-4">
+        <article class="card">
+          <h3>职业球队</h3>
+          <p>把一场转播放在自己的分析电脑上，看跑动、热区和报告。录像不经过这个网站。</p>
+        </article>
+        <article class="card">
+          <h3>青训机构</h3>
+          <p>训练或比赛录像留在机构的电脑里。用同一套本机程序，不必把画面上传出去。</p>
+        </article>
+        <article class="card">
+          <h3>足球学校</h3>
+          <p>教室或办公室的电脑打开工作台。老师看到的是这台电脑算出来的结果。</p>
+        </article>
+        <article class="card">
+          <h3>赛事分析团队</h3>
+          <p>一个工作区里可以放多场已经跑完的目录。比赛库只读取这些目录，这里没有云端赛季库。</p>
+        </article>
+      </div>
+      <p><a class="text-link" href="solutions.html">按使用方看解决方案</a></p>
+    </section>
+
+    <section class="section" id="advantages">
+      <header class="section-head">
+        <p class="eyebrow">Why local</p>
+        <h2>本地处理，数据留在原地</h2>
+      </header>
+      <div class="grid-2">
+        <article class="card">
+          <h3>本地处理</h3>
+          <p>检测、追踪、标定、跑动、热力图和报告，都在启动程序的那台电脑上完成。</p>
+        </article>
+        <article class="card">
+          <h3>数据自主</h3>
+          <p>视频和运行目录不经过哲诚的公网站。谁的电脑启动，文件就在谁的电脑上。</p>
+        </article>
+        <article class="card">
+          <h3>专业分析</h3>
+          <p>输出用米和米/秒。未知留空。支撑轨迹太短时，最高速度会带一句提示，数值本身不改写。</p>
+        </article>
+        <article class="card">
+          <h3>可扩展</h3>
+          <p>检测器和号码识别可以换后端。命令行可以给已有目录补数据质量和标准轨迹。工作台里的质量页、导出页和俱乐部名单还没有交付。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="section">
+        <header class="section-head">
+          <p class="eyebrow">Open</p>
+          <h2>在你的电脑上打开，或在客户的电脑上打开</h2>
+          <p>地址都是 127.0.0.1:8765。这个网站打不开另一台电脑里的程序。电话 19733418316。</p>
+        </header>
+        <div class="actions">
+          <a class="button" href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">打开本机工作台</a>
+          <a class="button quiet" href="start.html">进入平台说明</a>
+          <a class="button quiet" href="tel:+8619733418316">19733418316</a>
+        </div>
+      </div>
     </section>
   </main>
   <footer class="site-footer">
-    <p data-brand="product">哲诚足球 AI 平台</p>
-    <p>分析在客户本机完成。本站不接收比赛视频，也不做 AI 计算。</p>
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div>
+          <p class="footer-brand"><strong data-brand="name">哲诚</strong> <span data-brand="nameEn">Zhecheng</span></p>
+          <p data-brand="product">哲诚足球 AI 平台</p>
+          <p>分析程序跑在你的电脑上，也跑在客户的电脑上。公网官网不接收比赛视频，也不做 AI 计算。</p>
+        </div>
+        <div>
+          <p class="footer-label">页面</p>
+          <a href="index.html">首页</a>
+          <a href="product.html">产品</a>
+          <a href="technology.html">技术与安全</a>
+          <a href="solutions.html">解决方案</a>
+          <a href="about.html">关于我们</a>
+        </div>
+        <div>
+          <p class="footer-label">本机程序</p>
+          <a href="start.html">进入平台</a>
+          <a class="url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>
+          <a href="download.html">安装包</a>
+        </div>
+        <div>
+          <p class="footer-label">联系</p>
+          <a class="phone" href="tel:+8619733418316">19733418316</a>
+          <p>公开联系方式是这部电话。这里不填写地址。</p>
+        </div>
+      </div>
+      <p class="footer-note">安装包尚未提供。页面不写死公网域名。名称集中在 brand.js，正文里写着相同的默认文字。</p>
+    </div>
   </footer>
   <script src="brand.js"></script>
+  <script src="site.js"></script>
 </body>
 </html>

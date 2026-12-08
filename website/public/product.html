@@ -4,72 +4,321 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-brand-title="product">产品 · 哲诚足球 AI 平台</title>
-  <link rel="stylesheet" href="css/site.css">
+  <meta name="description" content="哲诚把足球比赛录像变成球员追踪、运动轨迹和跑动表现。给俱乐部、青训和教练看结果。视频留在自己的电脑上。">
+  <meta name="theme-color" content="#090A0C">
   <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
+  <a class="skip" href="#content">跳到内容</a>
   <header class="site-header">
-    <a class="brand" href="index.html">
-      <span class="mark" aria-hidden="true">哲</span>
-      <span>
-        <strong data-brand="name">哲诚</strong>
-        <small data-brand="nameEn">Zhecheng</small>
-      </span>
-    </a>
-    <nav>
-      <a href="index.html">首页</a>
-      <a href="product.html" aria-current="page">产品</a>
-      <a href="about.html">关于</a>
-      <a href="start.html">进入分析</a>
-      <a href="download.html">安装包</a>
-    </nav>
-  </header>
-  <main>
-    <p class="eyebrow">Product</p>
-    <h1>产品</h1>
-    <p class="lede">公网页介绍产品。真正的分析在客户本机组件里进行。下面标明现在能做的事，以及还没有做的事。</p>
-    <section class="panel">
-      <table>
-        <thead>
-          <tr><th>部分</th><th>现在</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>品牌站</td>
-            <td>介绍、关于、进入分析的引导，以及安装包说明。</td>
-          </tr>
-          <tr>
-            <td>本机工作台</td>
-            <td>客户在自己的电脑上打开。包含比赛分析、比赛库、任务和比赛结果。</td>
-          </tr>
-          <tr>
-            <td>球员追踪与球场</td>
-            <td>有真实运行结果时，在本机只读查看。没有结果时不显示假坐标或假速度。</td>
-          </tr>
-          <tr>
-            <td>比赛报告</td>
-            <td>本机只标明报告文件是否已经生成，不在这个网站上打开报告。</td>
-          </tr>
-          <tr>
-            <td>配对、显卡探测、安装包</td>
-            <td>尚未实现，或安装包尚未提供。</td>
-          </tr>
-          <tr>
-            <td>云端 AI</td>
-            <td>不做。视频不上传到这里。</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-    <div class="actions">
-      <a class="button" href="start.html">进入分析</a>
-      <a class="button quiet" href="download.html">查看安装包状态</a>
+    <div class="header-bar">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">哲</span>
+        <span>
+          <strong data-brand="name">哲诚</strong>
+          <small data-brand="nameEn">Zhecheng</small>
+        </span>
+      </a>
+      <input class="nav-toggle" id="nav-toggle" type="checkbox">
+      <label class="nav-button" for="nav-toggle"><span class="when-closed">菜单</span><span class="when-open">关闭</span></label>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="product.html" aria-current="page"><span class="zh">产品</span><span class="en">Product</span></a>
+        <a href="technology.html"><span class="zh">技术能力</span><span class="en">Technology</span></a>
+        <a href="solutions.html"><span class="zh">解决方案</span><span class="en">Solutions</span></a>
+        <a href="about.html"><span class="zh">关于我们</span><span class="en">About</span></a>
+        <a class="nav-cta" href="start.html"><span class="zh">进入平台</span><span class="en">Open</span></a>
+      </nav>
     </div>
+  </header>
+  <main id="content">
+    <section class="page-hero stage">
+      <div class="stage-shade" aria-hidden="true"></div>
+      <div class="wrap">
+        <p class="eyebrow">Zhecheng · Football</p>
+        <h1>让每一次跑动，<br>都成为可分析的数据。</h1>
+        <p class="lede">通过计算机视觉，把足球比赛录像变成球员追踪、运动轨迹和跑动表现。教练用来看人怎么移动、活动集中在哪里，以及标定成功之后的距离和速度。</p>
+        <ul class="tags">
+          <li>球员追踪</li>
+          <li>运动数据</li>
+          <li>比赛分析</li>
+          <li>本地计算</li>
+        </ul>
+        <div class="actions">
+          <a class="button" href="#capabilities">了解产品</a>
+          <a class="button quiet" href="#demo">查看分析演示</a>
+        </div>
+      </div>
+      <img class="stage-photo stage-westham" src="assets/pl-westham-arsenal-2023.jpg" width="2560" height="1244" alt="2023年4月16日伦敦，西汉姆联对阿森纳。英超比赛照片，几名球员身上画了示意框。">
+      <p class="stage-credit">2023年4月16日，伦敦体育场，西汉姆联对阿森纳，英超。比赛照片，框画在几名球员身上。照片：<a href="https://commons.wikimedia.org/wiki/File:West_Ham_United_v_Arsenal_F.C.%2C_16_April_2023_%28d%29.jpg">Thomas Dahlstrøm Nielsen</a>，<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>，已缩小，并加了示意框。</p>
+    </section>
+
+    <section class="section" id="capabilities">
+      <header class="section-head">
+        <p class="eyebrow">Product</p>
+        <h2>教练打开结果时，看到的是这四件事</h2>
+        <p>先看一场录像能变成什么，再决定要不要在自己的电脑上跑。</p>
+      </header>
+      <div class="grid-4">
+        <article class="card">
+          <span class="index">01</span>
+          <h3>球员追踪</h3>
+          <p>从转播画面里认出球员、门将、裁判和球，并在镜头里把同一个人跟下去。切镜头之后重新对应身份，不把两个机位粘成一条。</p>
+        </article>
+        <article class="card">
+          <span class="index">02</span>
+          <h3>运动轨迹</h3>
+          <p>白线标定成功时，把脚下的位置放到 105 米 × 68 米的球场上。看的是人在球场哪一侧活动，而不是只看画面上的像素框。</p>
+        </article>
+        <article class="card">
+          <span class="index">03</span>
+          <h3>跑动数据</h3>
+          <p>在已经标定的轨迹上计算距离、最高速度和冲刺。教练用来比较这段录像里谁在动、动了多少。标定失败或轨迹断开时，这些数留空。</p>
+        </article>
+        <article class="card">
+          <span class="index">04</span>
+          <h3>比赛报告</h3>
+          <p>把轨迹、跑动和热区收成一份可阅读的比赛报告，并写出球场平面上的热力图。没有生成的文件不会被画成已经有了。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="demo">
+      <header class="section-head">
+        <p class="eyebrow">Demo</p>
+        <h2>一场分析在眼前长什么样</h2>
+        <p>左侧是 2026 年 6 月 20 日世界杯，德国对科特迪瓦的比赛照片。A、B、C、D 四个框画在几名球员身上。框是示意，不是这场录像跑出来的检测。右侧名单对应这四个框。下方热力图才是本机引擎写出的图片。距离和速度不在这里填数。</p>
+      </header>
+      <div class="desk">
+        <article class="panel-block">
+          <header>
+            <strong>比赛画面</strong>
+            <span>演示</span>
+          </header>
+          <img src="assets/wc-germany-ivorycoast-2026.jpg" width="2560" height="1920" alt="2026年6月20日多伦多，德国对科特迪瓦。世界杯比赛照片上给几名球员画了 A、B、C、D 四个示意框。">
+          <p class="fine">2026年6月20日，多伦多，德国对科特迪瓦，世界杯。比赛照片。A–D 画在球员身上，用来示意检测框。照片：<a href="https://commons.wikimedia.org/?curid=194362234">IDontHaveSkype</a>，<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>，已缩小，并加了示意框。</p>
+        </article>
+        <article class="panel-block">
+          <header>
+            <strong>检测与追踪</strong>
+            <span>演示</span>
+          </header>
+          <ul class="roster">
+            <li>示意对象 A <span>画面内</span></li>
+            <li>示意对象 B <span>画面内</span></li>
+            <li>示意对象 C <span>画面内</span></li>
+            <li>示意对象 D <span>画面内</span></li>
+          </ul>
+          <p class="fine">名单和画面上的 A–D 是同一组示意。不是这场录像识别出来的人，也没有球衣号码。</p>
+        </article>
+        <div class="desk-metrics">
+          <article class="metric">
+            <span>距离</span>
+            <strong>标定完成后显示</strong>
+            <p>单位是米。没有米制轨迹时留空，不写成 0。</p>
+          </article>
+          <article class="metric">
+            <span>最高速度</span>
+            <strong>标定完成后显示</strong>
+            <p>单位是米/秒。轨迹太短时，本机结果会附一句提示。</p>
+          </article>
+          <article class="metric">
+            <span>冲刺</span>
+            <strong>标定完成后显示</strong>
+            <p>次数、时间和距离都来自已有坐标，不靠画面像素估算。</p>
+          </article>
+          <article class="metric">
+            <span>热区</span>
+            <strong>见下方真实热力图</strong>
+            <p>这页能看的热力图来自一次约 20 秒的短窗。</p>
+          </article>
+        </div>
+        <article class="panel-block">
+          <header>
+            <strong>球场俯视</strong>
+            <span>真实输出</span>
+          </header>
+          <div class="switcher">
+            <input type="radio" name="heat" id="heat-overview" checked>
+            <input type="radio" name="heat" id="heat-t0">
+            <input type="radio" name="heat" id="heat-t1">
+            <input type="radio" name="heat" id="heat-e11">
+            <div class="switcher-bar" role="radiogroup" aria-label="真实热力图">
+              <label for="heat-overview">全场</label>
+              <label for="heat-t0">T0-#10</label>
+              <label for="heat-t1">T1-#17</label>
+              <label for="heat-e11">E11</label>
+            </div>
+            <figure class="shot shot-overview">
+              <img class="heat-img" src="assets/heatmap-overview.png" width="420" height="272" alt="全场热力图，真实本机输出。亮区很小，靠近一侧球门线。">
+              <figcaption>真实本机输出。约 20 秒。亮区很小，靠近一侧球门线，不是整场跑动分布。</figcaption>
+            </figure>
+            <figure class="shot shot-t0">
+              <img class="heat-img" src="assets/player_T0-_10.png" width="420" height="272" alt="T0-#10 热力图，真实本机输出。">
+              <figcaption>同一短窗。队伍 0、号码 10。真实本机输出。</figcaption>
+            </figure>
+            <figure class="shot shot-t1">
+              <img class="heat-img" src="assets/player_T1-_17.png" width="420" height="272" alt="T1-#17 热力图，真实本机输出。">
+              <figcaption>同一短窗。队伍 1、号码 17。真实本机输出。</figcaption>
+            </figure>
+            <figure class="shot shot-e11">
+              <img class="heat-img" src="assets/player_E11.png" width="420" height="272" alt="E11 热力图，真实本机输出。号码未被接受。">
+              <figcaption>同一短窗。号码未被接受时的身份键。真实本机输出。</figcaption>
+            </figure>
+          </div>
+        </article>
+      </div>
+      <ul class="source-list">
+        <li><strong>左侧比赛照片</strong><span>2026年6月20日世界杯，德国对科特迪瓦。A–D 是画在几名球员身上的示意框，不是本机跑出来的检测。</span></li>
+        <li><strong>右侧追踪名单</strong><span>演示。真实追踪表在本机结果里，有文件才出现。</span></li>
+        <li><strong>球场热力图</strong><span>真实本机输出。短窗里的亮区很集中，所以图上看起来很轻。</span></li>
+        <li><strong>距离、速度、冲刺</strong><span>不预填。本机跑完并且标定成功后，才出现在比赛结果里。</span></li>
+      </ul>
+    </section>
+
+    <section class="section" id="workflow">
+      <header class="section-head">
+        <p class="eyebrow">Workflow</p>
+        <h2>从一场录像到一份结果</h2>
+        <p>使用发生在客户自己的电脑上。这个网站不接收视频。</p>
+      </header>
+      <ol class="steps four">
+        <li class="step">
+          <span class="index">01</span>
+          <h3>导入比赛视频</h3>
+          <p>在那台电脑上选择转播或训练录像。浏览器提交的是路径，文件留在本地。</p>
+        </li>
+        <li class="step">
+          <span class="index">02</span>
+          <h3>自动分析</h3>
+          <p>程序检测画面里的人，并把同一个人连成轨迹。切镜头后重新对应，不把两段机位合成一条。</p>
+        </li>
+        <li class="step">
+          <span class="index">03</span>
+          <h3>生成运动数据</h3>
+          <p>标定成功、轨迹没有断开时，计算距离、速度和冲刺。做不到的片段留空。</p>
+        </li>
+        <li class="step">
+          <span class="index">04</span>
+          <h3>查看比赛结果</h3>
+          <p>在本机结果里看轨迹表、热力图和已经生成的报告。实时叠在视频上的追踪画面还在开发中。</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" id="value">
+      <header class="section-head">
+        <p class="eyebrow">For clubs</p>
+        <h2>给还在用录像做判断的人</h2>
+        <p>下面是使用方式，不是客户名单，也没有案例数字。</p>
+      </header>
+      <div class="grid-2">
+        <article class="card">
+          <h3>俱乐部赛后整理一场转播</h3>
+          <p>不用只靠来回拖进度条记谁跑得多。程序先把人和已标定的跑动整理出来：轨迹、热区、距离、速度、冲刺，以及一份报告。教练把时间用在判断这组数据说明了什么。</p>
+        </article>
+        <article class="card">
+          <h3>和人工看录像相比</h3>
+          <p>人工分析擅长解释场面。哲诚先把画面里的人连起来，并把标定成功的移动换成米和米/秒。它不代替教练下结论。标定不够的片段留空，不会补上一段看起来完整的跑动。</p>
+        </article>
+        <article class="card">
+          <h3>青训机构</h3>
+          <p>训练或比赛录像放在机构自己的电脑上，用来看学员的活动范围和跑动。画面不经过这个网站，也不需要云端课堂账号。</p>
+        </article>
+        <article class="card">
+          <h3>数据留在那台电脑</h3>
+          <p>检测、追踪和跑动都在启动程序的电脑上完成。公网站不接收比赛视频，也不保存客户录像。这是使用方式的一部分，产品本身仍然是追踪和跑动结果。</p>
+        </article>
+      </div>
+      <p><a class="text-link" href="solutions.html">按球队、青训和学校看使用方式</a></p>
+    </section>
+
+    <section class="section" id="maturity">
+      <header class="section-head">
+        <p class="eyebrow">Scope</p>
+        <h2>现在能交付什么</h2>
+        <p>产品页前面写的是教练能用的结果。这里用三列说明边界，避免把还在做的画面说成已经能看。</p>
+      </header>
+      <div class="grid-3">
+        <article class="card">
+          <h3>已交付</h3>
+          <p>球员、门将、裁判和球的检测与追踪。球衣号码在票数够时写入。标定成功后的球场坐标、距离、速度、冲刺、热力图和比赛报告。本机工作台可以选择录像并开始分析，再打开已有结果。</p>
+        </article>
+        <article class="card">
+          <h3>开发中</h3>
+          <p>叠在比赛视频上的实时检测框，以及独立的数据图表。本页左侧因此标成演示。质量说明和标准轨迹已经能用命令行补写，工作台里的这两页还在做。</p>
+        </article>
+        <article class="card">
+          <h3>规划中</h3>
+          <p>俱乐部名册。现在的球员身份来自轨迹和号码，不会被编成一份俱乐部名单。</p>
+        </article>
+      </div>
+      <p><a class="text-link" href="technology.html">坐标、显卡和数据边界</a> · <a class="text-link" href="start.html">在自己的电脑上打开</a></p>
+    </section>
+
+    <section class="section">
+      <div class="faq">
+        <details>
+          <summary>能不能追踪每个球员，并看到他跑了多少？</summary>
+          <p>画面里被跟上、并且标定成功的人，会有轨迹以及距离、速度和冲刺。人离开画面，或者白线不够、标定失败时，位置和跑动留空，不外推到画面外面。</p>
+        </details>
+        <details>
+          <summary>教练最后拿到什么？</summary>
+          <p>轨迹表、热力图、跑动数据，以及已经生成的比赛报告。实时视频叠加和独立图表还不能当作成品。热力图如果只有短短一段，就只能说明这一段，不能当成整场分布。</p>
+        </details>
+        <details>
+          <summary>录像要不要交到网上？</summary>
+          <p>不要。在自己的电脑上选择文件。公网站没有上传入口。程序默认只在这台电脑上打开，地址是 127.0.0.1:8765。</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="section">
+        <header class="section-head">
+          <p class="eyebrow">Try</p>
+          <h2>用自己的一场录像看结果</h2>
+          <p>程序装在俱乐部或机构的电脑上。谁的电脑启动，谁在自己的浏览器里打开。电话 19733418316。</p>
+        </header>
+        <div class="actions">
+          <a class="button" href="start.html">查看如何开始</a>
+          <a class="button quiet" href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">打开这台电脑上的工作台</a>
+        </div>
+      </div>
+    </section>
   </main>
   <footer class="site-footer">
-    <p data-brand="product">哲诚足球 AI 平台</p>
-    <p>分析在客户本机完成。本站不接收比赛视频，也不做 AI 计算。</p>
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div>
+          <p class="footer-brand"><strong data-brand="name">哲诚</strong> <span data-brand="nameEn">Zhecheng</span></p>
+          <p data-brand="product">哲诚足球 AI 平台</p>
+          <p>分析程序跑在你的电脑上，也跑在客户的电脑上。公网官网不接收比赛视频，也不做 AI 计算。</p>
+        </div>
+        <div>
+          <p class="footer-label">页面</p>
+          <a href="index.html">首页</a>
+          <a href="product.html">产品</a>
+          <a href="technology.html">技术与安全</a>
+          <a href="solutions.html">解决方案</a>
+          <a href="about.html">关于我们</a>
+        </div>
+        <div>
+          <p class="footer-label">本机程序</p>
+          <a href="start.html">进入平台</a>
+          <a class="url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>
+          <a href="download.html">安装包</a>
+        </div>
+        <div>
+          <p class="footer-label">联系</p>
+          <a class="phone" href="tel:+8619733418316">19733418316</a>
+          <p>公开联系方式是这部电话。这里不填写地址。</p>
+        </div>
+      </div>
+      <p class="footer-note">安装包尚未提供。页面不写死公网域名。名称集中在 brand.js，正文里写着相同的默认文字。</p>
+    </div>
   </footer>
   <script src="brand.js"></script>
+  <script src="site.js"></script>
 </body>
 </html>

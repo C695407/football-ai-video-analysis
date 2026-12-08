@@ -14,10 +14,9 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("httpx2")
 
-from starlette.testclient import TestClient
-
 from football_ai.web.jobs import process_matches_engine
 from football_ai.web.server import create_app
+from tests.local_client import WorkbenchClient
 from football_ai.web.workbench import parse_start_form, prepare_launch, write_job
 
 ARTIFACTS = {
@@ -92,8 +91,8 @@ def _readonly(root: Path) -> None:
         path.chmod(0o444)
 
 
-def _client(workspace: Path, cwd: Path) -> TestClient:
-    return TestClient(create_app(workspace, cwd=cwd))
+def _client(workspace: Path, cwd: Path):
+    return WorkbenchClient(create_app(workspace, cwd=cwd))
 
 
 def _wait_status(path: Path, expected: str) -> dict[str, object]:

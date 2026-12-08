@@ -142,6 +142,7 @@ h2 {
 .card, .panel {
   background: var(--card);
   color: var(--ink);
+  border: 1px solid var(--stroke);
   border-radius: 12px;
   padding: 18px 18px 8px;
   color-scheme: light;
@@ -156,9 +157,9 @@ h2 {
 .status {
   display: inline-block;
   margin: 0 0 12px;
-  border: 1px solid #E4DDD2;
-  background: #F6F4F0;
-  color: #4E463C;
+  border: 1px solid #C0C5CE;
+  background: #F4F5F7;
+  color: #14171A;
   border-radius: 999px;
   padding: 3px 8px;
   font-size: 12px;

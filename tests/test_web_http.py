@@ -10,9 +10,8 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("httpx2")
 
-from starlette.testclient import TestClient
-
 from football_ai.web.server import create_app
+from tests.local_client import open_client
 
 
 def _write(path: Path, payload: object) -> None:
@@ -20,8 +19,8 @@ def _write(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def _client(workspace: Path) -> TestClient:
-    return TestClient(create_app(workspace))
+def _client(workspace: Path):
+    return open_client(create_app(workspace))
 
 
 def test_homepage_and_nav_for_an_empty_workspace(tmp_path: Path):

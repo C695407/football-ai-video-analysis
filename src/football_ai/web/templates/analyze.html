@@ -2,6 +2,16 @@
 {% block content %}
 <p class="lede">比赛分析。选择这台电脑上的转播视频，设置分析引擎已经支持的参数，然后在本机启动。浏览器只提交路径，不会上传视频。</p>
 <p class="workspace">当前工作区 <code>{{ workspace }}</code></p>
+{% if auth_error %}
+<section class="alert" role="alert">
+  <p data-error="{{ auth_error }}">{{ auth_message }}</p>
+  {% if auth_error == "unauthorized" %}
+  <p><a href="/settings">打开设置并完成本机配对</a></p>
+  {% endif %}
+</section>
+{% elif needs_pairing %}
+<p class="banner">开始分析前，请先在设置里完成本机配对。打开这一页本身不需要配对。</p>
+{% endif %}
 {% if errors %}
 <section class="alert" role="alert">
   <strong>还不能启动</strong>
@@ -70,6 +80,9 @@
   {% endif %}
 </section>
 <form class="form" method="post" action="/analyze" enctype="application/x-www-form-urlencoded" accept-charset="utf-8">
+  {% if session_csrf %}
+  <input type="hidden" name="csrf" value="{{ session_csrf }}">
+  {% endif %}
   <input type="hidden" name="browse" value="{{ values.browse }}">
   <section class="panel">
     <h2>本机路径</h2>

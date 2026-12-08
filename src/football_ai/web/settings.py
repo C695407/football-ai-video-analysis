@@ -60,7 +60,7 @@ def resolve_bind(
     port: int | None,
     env: Mapping[str, str],
 ) -> tuple[str, int]:
-    """Return ``(host, port)``. The default host is loopback."""
+    """Return ``(host, port)``. Only a loopback host is accepted."""
 
     if host is None:
         raw_host = env.get(ENV_HOST, "")
@@ -73,6 +73,7 @@ def resolve_bind(
             raise WebError("--host is empty. Use 127.0.0.1 to keep the site on this computer.")
         chosen_host = host.strip()
     _validate_host(chosen_host)
+    chosen_host = require_loopback_bind(chosen_host)
 
     if port is None:
         raw_port = env.get(ENV_PORT, "")
@@ -94,7 +95,38 @@ def format_listen_url(host: str, port: int) -> str:
 
 
 def host_is_loopback(host: str) -> bool:
-    return host in _LOOPBACK_HOSTS
+    return _normalize_loopback_name(host) in _LOOPBACK_HOSTS
+
+
+def require_loopback_bind(host: str) -> str:
+    """Return a canonical loopback bind address, or refuse to listen.
+
+    ``0.0.0.0``, ``::``, and any other non-loopback address are rejected.
+    A remote client that can open a socket can send ``Host: 127.0.0.1``.
+    The Host header is not a substitute for binding only to loopback.
+    With a loopback bind, packets from other devices never reach this process.
+    """
+
+    if not isinstance(host, str) or not host.strip():
+        raise WebError(
+            "Refusing to listen: the bind address is empty. Use 127.0.0.1, localhost, or ::1."
+        )
+    normalized = _normalize_loopback_name(host)
+    if normalized not in _LOOPBACK_HOSTS:
+        raise WebError(
+            f"Refusing to listen on {host.strip()!r}. "
+            "The local workbench only binds 127.0.0.1, localhost, or ::1. "
+            "0.0.0.0, ::, and other addresses would accept connections from other devices. "
+            "A Host header cannot prove the client is on this computer."
+        )
+    return normalized
+
+
+def _normalize_loopback_name(host: str) -> str:
+    text = host.strip().lower()
+    if len(text) >= 2 and text.startswith("[") and text.endswith("]") and text.count("[") == 1:
+        text = text[1:-1]
+    return text
 
 
 def _as_directory(value: str, cwd: Path) -> Path:

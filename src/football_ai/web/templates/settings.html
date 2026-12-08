@@ -1,35 +1,76 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="lede">这里只说明这台电脑上的工作台状态。配对和 GPU 探测都还没有接入，页面不会假装已经连上。</p>
+<p class="lede">这里显示这次本机进程的监听地址、工作区和配对状态。GPU 探测还没有接入，不会显示显卡名称。</p>
 <section class="facts">
   <article class="card fact">
-    <span>默认监听</span>
-    <strong>{{ listen_host }}</strong>
+    <span>监听地址</span>
+    <strong data-listen-host>{{ listen_host }}</strong>
   </article>
   <article class="card fact">
-    <span>默认端口</span>
-    <strong>{{ listen_port }}</strong>
+    <span>端口</span>
+    <strong data-listen-port>{{ listen_port }}</strong>
   </article>
   <article class="card fact">
-    <span>安全配对</span>
-    <strong>未连接</strong>
+    <span>本机授权</span>
+    <strong data-pairing="{{ pairing_state }}">{{ pairing_label }}</strong>
   </article>
   <article class="card fact">
     <span>GPU</span>
-    <strong>未连接</strong>
+    <strong data-gpu="not_implemented">未连接</strong>
   </article>
 </section>
 <section class="panel">
-  <h2>本机监听</h2>
-  <p>默认只监听 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。启动 <code>football-ai web</code> 时，命令行会打印实际地址。不传 <code>--host</code> 时不会监听所有网卡。本页不探测当前套接字，也没有改成公网监听的开关。</p>
+  <h2>运行状态</h2>
+  <p data-runtime="{{ runtime }}">本机进程正在提供这个页面。这次启动只绑定回环地址 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。其他设备连不上，即使请求里写了 Host: 127.0.0.1。这里报告的是启动参数，不是一块已经连上的显卡。</p>
 </section>
 <section class="panel">
   <h2>工作区</h2>
-  <p>当前工作区 <code>{{ workspace }}</code>。比赛库、任务和比赛结果都从这里读取已经写好的运行目录。本页不改这个路径。</p>
+  <p>当前工作区 <code data-workspace>{{ workspace }}</code>。比赛库、任务和比赛结果都从这里读取已经写好的运行目录。本页不改这个路径。</p>
 </section>
 <section class="panel">
-  <h2>安全配对</h2>
-  <p><span class="status wait">未连接</span> 配对令牌尚未实现。本机组件还没有和云端账号配对。不要把这一页当成已经配对。</p>
+  <h2>本机浏览器授权</h2>
+  <p>这是本机浏览器授权，不是云端账号配对。授权只作用于这台电脑上的浏览器，不会登录云端账号。</p>
+  {% if notice %}
+  <p class="banner">{{ notice }}</p>
+  {% endif %}
+  {% if error_code %}
+  <section class="alert" role="alert">
+    <p data-error="{{ error_code }}">{{ error_message }}</p>
+  </section>
+  {% endif %}
+  {% if pairing_state == "paired" %}
+  <p><span class="pill ok">已配对</span> 这台浏览器已经完成本机授权，不是云端账号。之后开始分析会带上这次会话。</p>
+  <form method="post" action="/settings/pair/revoke">
+    <input type="hidden" name="csrf" value="{{ session_csrf }}">
+    <button class="button quiet" type="submit">解除配对</button>
+  </form>
+  {% elif pairing_token %}
+  <p><span class="status wait">等待授权</span> 请核对下面的一次性配对码，然后授权这台浏览器。</p>
+  <p>一次性配对码</p>
+  <p><code data-token="{{ pairing_token }}">{{ pairing_token }}</code></p>
+  <p class="hint">这个配对码只出现这一次，不会放进地址栏，也不会写进命令行。离开本页后再打开设置，需要重新开始配对。</p>
+  <form method="post" action="/settings/pair/authorize">
+    <input type="hidden" name="token" value="{{ pairing_token }}">
+    <input type="hidden" name="csrf" value="{{ pairing_csrf }}">
+    <button class="button" type="submit">授权这台浏览器</button>
+  </form>
+  <form method="post" action="/settings/pair/revoke">
+    <input type="hidden" name="csrf" value="{{ pairing_csrf }}">
+    <button class="button quiet" type="submit">取消这次配对</button>
+  </form>
+  {% elif pairing_state == "pending_auth" %}
+  <p><span class="status wait">等待授权</span> 配对已经开始。配对码只在开始配对的那一页显示一次。</p>
+  <form method="post" action="/settings/pair/start">
+    <button class="button" type="submit">重新开始配对</button>
+  </form>
+  {% elif pairing_state == "error" %}
+  <p><span class="pill bad">出错</span> 本机配对状态无法读取。删除工作区下的 <code>.football-ai/local-auth.json</code> 后可以重新配对。</p>
+  {% else %}
+  <p><span class="status wait">未配对</span> 还没有开始本机浏览器授权。授权之前，分析工作台不能启动新的分析。</p>
+  <form method="post" action="/settings/pair/start">
+    <button class="button" type="submit">开始配对</button>
+  </form>
+  {% endif %}
 </section>
 <section class="panel">
   <h2>GPU</h2>
@@ -37,6 +78,6 @@
 </section>
 <section class="panel">
   <h2>视频与云端</h2>
-  <p>视频留在这台电脑，不通过这个工作台上传。云端不做这里的 AI 计算。分析仍由本机上的现有引擎完成。</p>
+  <p>视频留在这台电脑，不通过这个工作台上传。云端不做这里的 AI 计算。公开网站不会请求这个本机接口。分析仍由本机上的现有引擎完成。</p>
 </section>
 {% endblock %}

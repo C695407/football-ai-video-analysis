@@ -9,7 +9,8 @@ video when one was already written. It does not rewrite a run directory.
 
 The Zhecheng shell adds product navigation around those pages. Tracking,
 pitch, analytics, and reports only point at artifacts already on disk.
-Settings states that pairing and GPU detection are not implemented.
+Settings reports the process bind, the workspace, and that GPU detection
+is not implemented. Pairing is added around this same host.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
-from football_ai.errors import MissingWebDependencyError
+from football_ai.errors import MissingWebDependencyError, WebError
 from football_ai.web.brand import BRAND_NAME, BRAND_NAME_EN, BRAND_PRODUCT
 from football_ai.web.discovery import (
     ArtifactFlags,
@@ -43,7 +44,18 @@ from football_ai.web.results import (
     results_link_for_directory,
     run_directory,
 )
-from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT
+from football_ai.web.host_guard import HostGuardMiddleware
+from football_ai.web.local_auth import WorkspaceLock
+from football_ai.web.local_auth import (
+    COOKIE_NAME,
+    HTTP_STATUS,
+    MESSAGES,
+    PAIRING_LABELS,
+    LocalAuthStore,
+    SessionTicket,
+    request_origin_allowed,
+)
+from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT, require_loopback_bind
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
     BrowseView,
@@ -98,18 +110,34 @@ PLACEHOLDERS: dict[str, dict[str, str]] = {
 }
 
 
-def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | None = None):
+def create_app(
+    workspace: Path,
+    *,
+    runner: object | None = None,
+    cwd: Path | None = None,
+    host: str | None = None,
+    port: int | None = None,
+):
     """Build the Starlette app for one workspace directory.
 
     ``runner`` defaults to the real CLI process. Tests pass a stub that does
     not open a video or a GPU. ``cwd`` is the directory the CLI child uses
     when a config path is left blank.
+
+    ``host`` and ``port`` are the address this process binds. They default to
+    ``127.0.0.1:8765``. Only loopback addresses are accepted. The Host header
+    check is defense in depth against DNS rebinding; it does not make a
+    public bind safe, and a public bind is refused before the app is built.
     """
+
+    listen_host = require_loopback_bind(DEFAULT_HOST if host is None else host)
+    listen_port = DEFAULT_PORT if port is None else port
 
     from starlette.applications import Starlette
     from starlette.exceptions import HTTPException
+    from starlette.middleware import Middleware
     from starlette.requests import Request
-    from starlette.responses import RedirectResponse
+    from starlette.responses import JSONResponse, RedirectResponse
     from starlette.routing import Route
     from starlette.templating import Jinja2Templates
 
@@ -117,6 +145,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
     root = _absolute(workspace)
     work_cwd = _absolute(Path.cwd() if cwd is None else cwd)
     engine = CliRunner() if runner is None else runner
+    store = LocalAuthStore(root)
 
     def render(request: Request, name: str, active: str, status_code: int = 200, **context):
         context["active"] = active
@@ -175,6 +204,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         values: FormValues,
         errors: tuple[str, ...],
         status_code: int = 200,
+        auth_error: str | None = None,
     ):
         browse: BrowseView | None = None
         if values.browse.strip():
@@ -194,11 +224,25 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             errors=errors,
             browse=browse,
             shortcuts=browse_shortcuts(values),
+            session_csrf=store.session_csrf(request.cookies.get(COOKIE_NAME)) or "",
+            needs_pairing=not store.view(request.cookies.get(COOKIE_NAME)).session,
+            auth_error=auth_error,
+            auth_message=MESSAGES[auth_error] if auth_error else "",
         )
 
     async def analyze(request: Request):
         if request.method == "GET":
             return show_analyze(request, values_from_mapping(request.query_params), ())
+        # Mutations require a loopback Origin, a paired session, and the session CSRF.
+        # Reading the library and this form does not. A multipart body is still refused
+        # before it is parsed, so it cannot start a run even after those checks pass.
+        if not _origin_ok(request):
+            return show_analyze(request, FormValues(), (), status_code=403, auth_error="bad_origin")
+        view = store.view(request.cookies.get(COOKIE_NAME))
+        if view.pairing_state == "error":
+            return show_analyze(request, FormValues(), (), status_code=500, auth_error="state_unreadable")
+        if not view.session:
+            return show_analyze(request, FormValues(), (), status_code=401, auth_error="unauthorized")
         posted = await _read_post(request)
         if posted is None:
             return show_analyze(
@@ -214,6 +258,8 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
                 ("表单太大。请只填写路径和参数，不要把视频内容贴进来。",),
                 status_code=400,
             )
+        if not store.session_csrf_matches(request.cookies.get(COOKIE_NAME), posted.get("csrf", "")):
+            return show_analyze(request, values_from_mapping(posted), (), status_code=403, auth_error="bad_csrf")
         spec, values, errors = parse_start_form(posted, workspace=root, cwd=work_cwd)
         if spec is None:
             return show_analyze(request, values, errors, status_code=400)
@@ -395,19 +441,200 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
     async def reports(request: Request):
         return product_page(request, "reports.html", "reports", "比赛报告", "Match Reports")
 
-    async def settings_page(request: Request):
-        # Pairing tokens, CSRF, and DNS-rebinding checks are not implemented.
-        # This page only reports that those controls, and GPU detection, are absent.
-        return render(
+    def _status_payload(request: Request) -> dict[str, object]:
+        # GPU detection stays unimplemented. Pairing state is this browser's
+        # record only: no token, hash, or CSRF leaves this payload.
+        view = store.view(request.cookies.get(COOKIE_NAME))
+        return {
+            "ok": True,
+            "listen_host": listen_host,
+            "listen_port": listen_port,
+            "workspace": str(root),
+            "pairing_state": view.pairing_state,
+            "session": view.session,
+            "gpu": "not_implemented",
+            "runtime": "local",
+        }
+
+    def _private(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    def _json_error(code: str):
+        response = JSONResponse(
+            {"ok": False, "error": code, "message": MESSAGES[code]},
+            status_code=HTTP_STATUS[code],
+        )
+        return _private(response)
+
+    def _origin_ok(request: Request) -> bool:
+        headers = request.headers
+        return request_origin_allowed(
+            headers.get("origin"),
+            headers.get("referer"),
+            origin_present="origin" in headers,
+            referer_present="referer" in headers,
+            bind_host=listen_host,
+            port=listen_port,
+        )
+
+    def _stamp_session(response, ticket: SessionTicket):
+        # Secure is left off because this host is plain HTTP on loopback.
+        # A Secure cookie would not be stored or sent by the browser.
+        # SameSite=Strict and HttpOnly still apply. The raw session id is not logged.
+        response.set_cookie(
+            COOKIE_NAME,
+            ticket.session_id,
+            max_age=ticket.max_age,
+            path="/",
+            secure=False,
+            httponly=True,
+            samesite="strict",
+        )
+        return response
+
+    def _clear_session(response):
+        response.delete_cookie(COOKIE_NAME, path="/", httponly=True, samesite="strict")
+        return response
+
+    async def local_status(request: Request):
+        return _private(JSONResponse(_status_payload(request)))
+
+    async def pair_start(request: Request):
+        if not _origin_ok(request):
+            return _json_error("bad_origin")
+        ticket = store.start_pairing(request.cookies.get(COOKIE_NAME))
+        if isinstance(ticket, str):
+            return _json_error(ticket)
+        # The token is in this JSON body only. Do not print it.
+        print(
+            "pairing: a one-time token is in the pairing response. It is not written here.",
+            flush=True,
+        )
+        return _private(
+            JSONResponse(
+                {
+                    "ok": True,
+                    "pairing_state": "pending_auth",
+                    "expires_at": ticket.expires_at,
+                    "token": ticket.token,
+                    "csrf": ticket.csrf,
+                }
+            )
+        )
+
+    async def pair_authorize(request: Request):
+        if not _origin_ok(request):
+            return _json_error("bad_origin")
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _json_error("bad_token")
+        # Query parameters are ignored. The token must be in the body.
+        result = store.authorize(posted.get("token", ""), posted.get("csrf", ""))
+        if isinstance(result, str):
+            return _json_error(result)
+        response = JSONResponse(
+            {"ok": True, "pairing_state": "paired", "session": True, "csrf": result.csrf}
+        )
+        return _stamp_session(_private(response), result)
+
+    async def pair_revoke(request: Request):
+        if not _origin_ok(request):
+            return _json_error("bad_origin")
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _json_error("unauthorized")
+        outcome = store.revoke(request.cookies.get(COOKIE_NAME), posted.get("csrf", ""))
+        if outcome is not None:
+            return _json_error(outcome)
+        view = store.view(None)
+        response = JSONResponse(
+            {"ok": True, "pairing_state": view.pairing_state, "session": False}
+        )
+        return _clear_session(_private(response))
+
+    def _settings_page(
+        request: Request,
+        *,
+        pairing_token: str = "",
+        pairing_csrf: str = "",
+        error_code: str | None = None,
+        status_code: int = 200,
+    ):
+        view = store.view(request.cookies.get(COOKIE_NAME))
+        notice_code = request.query_params.get("notice", "")
+        # Only fixed notices are shown, and only when they match this browser's state.
+        # The query value itself is never copied into the page.
+        notice = ""
+        if not pairing_token and not error_code and notice_code == "authorized" and view.session:
+            notice = "已授权这台浏览器。"
+        elif not pairing_token and not error_code and notice_code == "revoked" and not view.session:
+            notice = "已撤销本机配对。"
+        response = render(
             request,
             "settings.html",
             "settings",
+            status_code=status_code,
             title="设置",
             eyebrow="Settings",
             workspace=str(root),
-            listen_host=DEFAULT_HOST,
-            listen_port=DEFAULT_PORT,
+            listen_host=listen_host,
+            listen_port=listen_port,
+            pairing_state=view.pairing_state,
+            pairing_label=PAIRING_LABELS[view.pairing_state],
+            runtime="local",
+            pairing_token=pairing_token,
+            pairing_csrf=pairing_csrf,
+            session_csrf=store.session_csrf(request.cookies.get(COOKIE_NAME)) or "",
+            error_code=error_code or "",
+            error_message=MESSAGES[error_code] if error_code else "",
+            notice=notice,
         )
+        response.headers["Referrer-Policy"] = "same-origin"
+        return _private(response)
+
+    async def settings_page(request: Request):
+        return _settings_page(request)
+
+    async def settings_pair_start(request: Request):
+        if not _origin_ok(request):
+            return _settings_page(request, error_code="bad_origin", status_code=403)
+        ticket = store.start_pairing(request.cookies.get(COOKIE_NAME))
+        if isinstance(ticket, str):
+            return _settings_page(request, error_code=ticket, status_code=HTTP_STATUS[ticket])
+        print(
+            "pairing: a one-time token is on the settings page. It is not written here.",
+            flush=True,
+        )
+        return _settings_page(request, pairing_token=ticket.token, pairing_csrf=ticket.csrf)
+
+    async def settings_pair_authorize(request: Request):
+        if not _origin_ok(request):
+            return _settings_page(request, error_code="bad_origin", status_code=403)
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _settings_page(request, error_code="bad_token", status_code=HTTP_STATUS["bad_token"])
+        result = store.authorize(posted.get("token", ""), posted.get("csrf", ""))
+        if isinstance(result, str):
+            # Do not render the submitted token again.
+            return _settings_page(request, error_code=result, status_code=HTTP_STATUS[result])
+        response = RedirectResponse("/settings?notice=authorized", status_code=303)
+        response.headers["Referrer-Policy"] = "same-origin"
+        return _stamp_session(_private(response), result)
+
+    async def settings_pair_revoke(request: Request):
+        if not _origin_ok(request):
+            return _settings_page(request, error_code="bad_origin", status_code=403)
+        posted = await _read_post(request)
+        if not isinstance(posted, dict):
+            return _settings_page(request, error_code="unauthorized", status_code=401)
+        outcome = store.revoke(request.cookies.get(COOKIE_NAME), posted.get("csrf", ""))
+        if outcome is not None:
+            return _settings_page(request, error_code=outcome, status_code=HTTP_STATUS[outcome])
+        response = RedirectResponse("/settings?notice=revoked", status_code=303)
+        response.headers["Referrer-Policy"] = "same-origin"
+        return _clear_session(_private(response))
 
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
@@ -461,14 +688,28 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         Route("/reports", reports),
         Route("/match-reports", reports),
         Route("/settings", settings_page),
+        Route("/settings/pair/start", settings_pair_start, methods=["POST"]),
+        Route("/settings/pair/authorize", settings_pair_authorize, methods=["POST"]),
+        Route("/settings/pair/revoke", settings_pair_revoke, methods=["POST"]),
+        Route("/api/local/status", local_status),
+        Route("/api/local/pair/start", pair_start, methods=["POST"]),
+        Route("/api/local/pair/authorize", pair_authorize, methods=["POST"]),
+        Route("/api/local/pair/revoke", pair_revoke, methods=["POST"]),
         Route("/quality", placeholder("quality")),
         Route("/export", placeholder("export")),
         Route("/clubs", placeholder("clubs")),
     ]
-    app = Starlette(routes=routes, exception_handlers={404: not_found})
+    app = Starlette(
+        routes=routes,
+        middleware=[Middleware(HostGuardMiddleware, bind_host=listen_host, port=listen_port)],
+        exception_handlers={404: not_found},
+    )
     app.state.workspace = root
     app.state.runner = engine
     app.state.cwd = work_cwd
+    app.state.listen_host = listen_host
+    app.state.listen_port = listen_port
+    app.state.auth = store
     return app
 
 
@@ -523,17 +764,33 @@ def _record_error(workspace: Path, launch, message: str) -> None:
 
 
 def serve_local_site(workspace: Path, host: str, port: int) -> None:
-    """Bind the workbench until the process is stopped."""
+    """Bind the workbench on loopback until the process is stopped.
 
+    A non-loopback address is rejected before a socket is opened. One process
+    holds the workspace lock for the whole listen, so a second process cannot
+    start or write the pairing file.
+    """
+
+    bound = require_loopback_bind(host)
+    lock = WorkspaceLock(workspace)
+    if not lock.try_acquire():
+        raise WebError(
+            "Another local workbench is already using this workspace. "
+            "Stop that process before starting a second one. "
+            "Two processes must not write the pairing state at the same time."
+        )
     try:
-        import uvicorn
-    except ImportError as exc:
-        raise MissingWebDependencyError() from exc
-    try:
-        app = create_app(workspace)
-    except ImportError as exc:
-        raise MissingWebDependencyError() from exc
-    uvicorn.run(app, host=host, port=port, log_level="info")
+        try:
+            import uvicorn
+        except ImportError as exc:
+            raise MissingWebDependencyError() from exc
+        try:
+            app = create_app(workspace, host=bound, port=port)
+        except ImportError as exc:
+            raise MissingWebDependencyError() from exc
+        uvicorn.run(app, host=bound, port=port, log_level="info")
+    finally:
+        lock.release()
 
 
 def run_href(relative_path: str) -> str:

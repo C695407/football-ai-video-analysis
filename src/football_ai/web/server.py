@@ -9,7 +9,8 @@ video when one was already written. It does not rewrite a run directory.
 
 The Zhecheng shell adds product navigation around those pages. Tracking,
 pitch, analytics, and reports only point at artifacts already on disk.
-Settings states that pairing and GPU detection are not implemented.
+Settings reports the process bind, the workspace, and that GPU detection
+is not implemented. Pairing is added around this same host.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from football_ai.web.results import (
     results_link_for_directory,
     run_directory,
 )
+from football_ai.web.host_guard import HostGuardMiddleware
 from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
@@ -98,18 +100,30 @@ PLACEHOLDERS: dict[str, dict[str, str]] = {
 }
 
 
-def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | None = None):
+def create_app(
+    workspace: Path,
+    *,
+    runner: object | None = None,
+    cwd: Path | None = None,
+    host: str | None = None,
+    port: int | None = None,
+):
     """Build the Starlette app for one workspace directory.
 
     ``runner`` defaults to the real CLI process. Tests pass a stub that does
     not open a video or a GPU. ``cwd`` is the directory the CLI child uses
     when a config path is left blank.
+
+    ``host`` and ``port`` are the address this process binds. They default to
+    ``127.0.0.1:8765``. The Host header must match that bind; the app does not
+    open a public listener by itself.
     """
 
     from starlette.applications import Starlette
     from starlette.exceptions import HTTPException
+    from starlette.middleware import Middleware
     from starlette.requests import Request
-    from starlette.responses import RedirectResponse
+    from starlette.responses import JSONResponse, RedirectResponse
     from starlette.routing import Route
     from starlette.templating import Jinja2Templates
 
@@ -117,6 +131,8 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
     root = _absolute(workspace)
     work_cwd = _absolute(Path.cwd() if cwd is None else cwd)
     engine = CliRunner() if runner is None else runner
+    listen_host = DEFAULT_HOST if host is None else host
+    listen_port = DEFAULT_PORT if port is None else port
 
     def render(request: Request, name: str, active: str, status_code: int = 200, **context):
         context["active"] = active
@@ -395,19 +411,41 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
     async def reports(request: Request):
         return product_page(request, "reports.html", "reports", "比赛报告", "Match Reports")
 
+    def _status_payload() -> dict[str, object]:
+        # Pairing tokens are not issued yet. The state is unpaired, not a
+        # pretend connection. GPU detection stays unimplemented.
+        return {
+            "ok": True,
+            "listen_host": listen_host,
+            "listen_port": listen_port,
+            "workspace": str(root),
+            "pairing_state": "unpaired",
+            "session": False,
+            "gpu": "not_implemented",
+            "runtime": "local",
+        }
+
+    async def local_status(request: Request):
+        response = JSONResponse(_status_payload())
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     async def settings_page(request: Request):
-        # Pairing tokens, CSRF, and DNS-rebinding checks are not implemented.
-        # This page only reports that those controls, and GPU detection, are absent.
-        return render(
+        response = render(
             request,
             "settings.html",
             "settings",
             title="设置",
             eyebrow="Settings",
             workspace=str(root),
-            listen_host=DEFAULT_HOST,
-            listen_port=DEFAULT_PORT,
+            listen_host=listen_host,
+            listen_port=listen_port,
+            pairing_state="unpaired",
+            pairing_label="未配对",
+            runtime="local",
         )
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
@@ -461,14 +499,21 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
         Route("/reports", reports),
         Route("/match-reports", reports),
         Route("/settings", settings_page),
+        Route("/api/local/status", local_status),
         Route("/quality", placeholder("quality")),
         Route("/export", placeholder("export")),
         Route("/clubs", placeholder("clubs")),
     ]
-    app = Starlette(routes=routes, exception_handlers={404: not_found})
+    app = Starlette(
+        routes=routes,
+        middleware=[Middleware(HostGuardMiddleware, bind_host=listen_host, port=listen_port)],
+        exception_handlers={404: not_found},
+    )
     app.state.workspace = root
     app.state.runner = engine
     app.state.cwd = work_cwd
+    app.state.listen_host = listen_host
+    app.state.listen_port = listen_port
     return app
 
 
@@ -530,7 +575,7 @@ def serve_local_site(workspace: Path, host: str, port: int) -> None:
     except ImportError as exc:
         raise MissingWebDependencyError() from exc
     try:
-        app = create_app(workspace)
+        app = create_app(workspace, host=host, port=port)
     except ImportError as exc:
         raise MissingWebDependencyError() from exc
     uvicorn.run(app, host=host, port=port, log_level="info")

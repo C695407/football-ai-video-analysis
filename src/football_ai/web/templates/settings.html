@@ -1,35 +1,35 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="lede">这里只说明这台电脑上的工作台状态。配对和 GPU 探测都还没有接入，页面不会假装已经连上。</p>
+<p class="lede">这里显示这次本机进程的监听地址、工作区和运行状态。安全配对还没有开始，GPU 探测也还没有接入。</p>
 <section class="facts">
   <article class="card fact">
-    <span>默认监听</span>
-    <strong>{{ listen_host }}</strong>
+    <span>监听地址</span>
+    <strong data-listen-host>{{ listen_host }}</strong>
   </article>
   <article class="card fact">
-    <span>默认端口</span>
-    <strong>{{ listen_port }}</strong>
+    <span>端口</span>
+    <strong data-listen-port>{{ listen_port }}</strong>
   </article>
   <article class="card fact">
     <span>安全配对</span>
-    <strong>未连接</strong>
+    <strong data-pairing="{{ pairing_state }}">{{ pairing_label }}</strong>
   </article>
   <article class="card fact">
     <span>GPU</span>
-    <strong>未连接</strong>
+    <strong data-gpu="not_implemented">未连接</strong>
   </article>
 </section>
 <section class="panel">
-  <h2>本机监听</h2>
-  <p>默认只监听 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。启动 <code>football-ai web</code> 时，命令行会打印实际地址。不传 <code>--host</code> 时不会监听所有网卡。本页不探测当前套接字，也没有改成公网监听的开关。</p>
+  <h2>运行状态</h2>
+  <p data-runtime="{{ runtime }}">本机进程正在提供这个页面。这次启动绑定 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。不传 <code>--host</code> 时不会监听所有网卡。这里报告的是启动参数，不是一块已经连上的显卡。</p>
 </section>
 <section class="panel">
   <h2>工作区</h2>
-  <p>当前工作区 <code>{{ workspace }}</code>。比赛库、任务和比赛结果都从这里读取已经写好的运行目录。本页不改这个路径。</p>
+  <p>当前工作区 <code data-workspace>{{ workspace }}</code>。比赛库、任务和比赛结果都从这里读取已经写好的运行目录。本页不改这个路径。</p>
 </section>
 <section class="panel">
   <h2>安全配对</h2>
-  <p><span class="status wait">未连接</span> 配对令牌尚未实现。本机组件还没有和云端账号配对。不要把这一页当成已经配对。</p>
+  <p><span class="status wait">未配对</span> 还没有开始本机配对。不要把这一页当成已经配对或已经连接。</p>
 </section>
 <section class="panel">
   <h2>GPU</h2>

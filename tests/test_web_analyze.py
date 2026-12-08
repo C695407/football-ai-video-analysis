@@ -10,10 +10,9 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("httpx2")
 
-from starlette.testclient import TestClient
-
 from football_ai.cli import main
 from football_ai.web.server import create_app
+from tests.local_client import open_client
 from football_ai.web.workbench import WorkbenchStartError
 from tests.conftest import ffprobe_document, install_ffprobe_json, use_placeholder_stages
 
@@ -37,7 +36,7 @@ def _video(tmp_path: Path, name: str = "broadcast.mp4") -> Path:
 
 
 def _client(tmp_path: Path, runner: FakeRunner | None = None, *, workspace: Path | None = None):
-    return TestClient(
+    return open_client(
         create_app(tmp_path / "runs" if workspace is None else workspace, runner=runner, cwd=tmp_path)
     )
 
@@ -311,7 +310,7 @@ def test_real_cli_run_is_discovered_by_the_library(monkeypatch, tmp_path: Path):
             ]
         )
     assert caught.value.code == 0
-    with TestClient(create_app(workspace, cwd=tmp_path)) as client:
+    with open_client(create_app(workspace, cwd=tmp_path)) as client:
         page = client.get("/library")
     assert page.status_code == 200
     assert "batch-2026" in page.text
@@ -330,7 +329,7 @@ def test_default_runner_is_used_for_post_and_not_for_get(monkeypatch, tmp_path: 
 
     monkeypatch.setattr("football_ai.web.workbench.subprocess.Popen", fake_popen)
     video = _video(tmp_path)
-    with TestClient(create_app(tmp_path / "runs", cwd=tmp_path)) as client:
+    with open_client(create_app(tmp_path / "runs", cwd=tmp_path)) as client:
         assert client.get("/analyze").status_code == 200
         assert client.get("/library").status_code == 200
         assert calls == []

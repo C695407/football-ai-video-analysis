@@ -10,9 +10,8 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("httpx2")
 
-from starlette.testclient import TestClient
-
 from football_ai.web.server import create_app
+from tests.local_client import open_client
 
 PUBLIC = Path(__file__).resolve().parents[1] / "website" / "public"
 PRODUCT_LINKS = (
@@ -34,8 +33,8 @@ def _write(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def _client(workspace: Path) -> TestClient:
-    return TestClient(create_app(workspace))
+def _client(workspace: Path):
+    return open_client(create_app(workspace))
 
 
 def test_dashboard_keeps_real_counts_and_names_the_shell(tmp_path: Path):
@@ -166,6 +165,9 @@ def test_brand_site_is_static_and_does_not_point_at_loopback():
     assert "http://" not in brand
     assert "https://" not in brand
     assert "localhost" not in brand.lower()
+    assert "/api/local" not in brand
+    for page in pages:
+        assert "/api/local" not in page.read_text(encoding="utf-8")
     css = (PUBLIC / "css" / "site.css").read_text(encoding="utf-8")
     assert "#0A0A0A" in css
     assert "#C0C5CE" in css

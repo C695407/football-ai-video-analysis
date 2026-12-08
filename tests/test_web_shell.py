@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("httpx2")
 
+from football_ai.web.gpu import probe_local_gpu
 from football_ai.web.server import create_app
 from tests.local_client import open_client
 
@@ -97,8 +98,11 @@ def test_product_pages_do_not_invent_a_match(tmp_path: Path):
     assert "127.0.0.1" in settings.text
     assert "8765" in settings.text
     assert str(tmp_path.resolve()) in settings.text
-    assert "尚未实现" in settings.text
-    assert "未连接" in settings.text
+    gpu = probe_local_gpu()
+    assert f'data-gpu-available="{"true" if gpu.available else "false"}"' in settings.text
+    assert f'data-gpu-count="{gpu.device_count}"' in settings.text
+    assert "尚未实现" not in settings.text
+    assert "未连接" not in settings.text
     assert 'data-pairing="unpaired"' in settings.text
     assert "开始配对" in settings.text
     assert 'action="/settings/pair/start"' in settings.text

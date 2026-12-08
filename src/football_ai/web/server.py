@@ -9,8 +9,9 @@ video when one was already written. It does not rewrite a run directory.
 
 The Zhecheng shell adds product navigation around those pages. Tracking,
 pitch, analytics, and reports only point at artifacts already on disk.
-Settings reports the process bind, the workspace, and that GPU detection
-is not implemented. Pairing is added around this same host.
+Settings reports the process bind, the workspace, pairing for this
+browser, and a local GPU probe. The probe does not change analysis
+defaults. Pairing is added around this same host.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from football_ai.web.results import (
     results_link_for_directory,
     run_directory,
 )
+from football_ai.web.gpu import GpuStatus, probe_local_gpu, unavailable_gpu
 from football_ai.web.host_guard import HostGuardMiddleware
 from football_ai.web.local_auth import WorkspaceLock
 from football_ai.web.local_auth import (
@@ -117,6 +119,7 @@ def create_app(
     cwd: Path | None = None,
     host: str | None = None,
     port: int | None = None,
+    gpu_status: GpuStatus | None = None,
 ):
     """Build the Starlette app for one workspace directory.
 
@@ -128,6 +131,11 @@ def create_app(
     ``127.0.0.1:8765``. Only loopback addresses are accepted. The Host header
     check is defense in depth against DNS rebinding; it does not make a
     public bind safe, and a public bind is refused before the app is built.
+
+    ``gpu_status`` is an already finished local probe. Tests pass one so the
+    page can show a CUDA device without a real GPU. The default reads this
+    machine through torch and reports unavailable when torch is missing.
+    That result does not change the device chosen on the analysis page.
     """
 
     listen_host = require_loopback_bind(DEFAULT_HOST if host is None else host)
@@ -441,9 +449,20 @@ def create_app(
     async def reports(request: Request):
         return product_page(request, "reports.html", "reports", "比赛报告", "Match Reports")
 
+    def _gpu_status() -> GpuStatus:
+        if gpu_status is not None:
+            return gpu_status
+        try:
+            found = probe_local_gpu()
+        except Exception:
+            return unavailable_gpu("probe_failed")
+        if not isinstance(found, GpuStatus):
+            return unavailable_gpu("probe_failed")
+        return found
+
     def _status_payload(request: Request) -> dict[str, object]:
-        # GPU detection stays unimplemented. Pairing state is this browser's
-        # record only: no token, hash, or CSRF leaves this payload.
+        # Pairing state is this browser's record only: no token, hash, or
+        # CSRF leaves this payload. GPU fields are the local probe.
         view = store.view(request.cookies.get(COOKIE_NAME))
         return {
             "ok": True,
@@ -452,7 +471,7 @@ def create_app(
             "workspace": str(root),
             "pairing_state": view.pairing_state,
             "session": view.session,
-            "gpu": "not_implemented",
+            "gpu": _gpu_status().as_dict(),
             "runtime": "local",
         }
 
@@ -590,6 +609,7 @@ def create_app(
             error_code=error_code or "",
             error_message=MESSAGES[error_code] if error_code else "",
             notice=notice,
+            gpu=_gpu_status(),
         )
         response.headers["Referrer-Policy"] = "same-origin"
         return _private(response)

@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("starlette")
 pytest.importorskip("httpx2")
 
+from football_ai.web.gpu import probe_local_gpu
 from football_ai.web.local_auth import COOKIE_NAME, STATE_DIR_NAME, STATE_FILE_NAME
 from football_ai.web.server import create_app
 from tests.local_client import LOCAL_ORIGIN, open_client
@@ -112,7 +113,7 @@ def test_successful_pairing_sets_a_strict_cookie_and_hides_the_token(tmp_path: P
             "workspace": str(tmp_path.resolve()),
             "pairing_state": "paired",
             "session": True,
-            "gpu": "not_implemented",
+            "gpu": probe_local_gpu().as_dict(),
             "runtime": "local",
         }
         assert session_id not in status.text
@@ -319,7 +320,7 @@ def test_settings_page_pairs_and_reports_failures_without_putting_the_token_in_t
         assert 'data-pairing="unpaired"' in first.text
         assert "开始配对" in first.text
         assert "data-token" not in first.text
-        assert "尚未实现" in first.text
+        assert "data-gpu-available=" in first.text
         forged = client.get("/settings", params={"notice": "<script>authorized</script>"})
         assert "<script>authorized</script>" not in forged.text
         assert "已授权这台浏览器" not in forged.text
@@ -411,7 +412,7 @@ def test_settings_page_pairs_and_reports_failures_without_putting_the_token_in_t
         assert final_token not in page.text
         assert "data-token" not in page.text
         assert client.cookies[COOKIE_NAME] not in page.text
-        assert "尚未实现" in page.text
+        assert "data-gpu-available=" in page.text
         session_csrf = page.text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
         removed = client.post(
             "/settings/pair/revoke",

@@ -16,6 +16,7 @@ from football_ai.web.local_auth import (
     origin_value_allowed,
     request_origin_allowed,
 )
+from football_ai.web.gpu import probe_local_gpu
 from football_ai.web.server import create_app
 from tests.local_client import LOCAL_ORIGIN, open_client
 
@@ -90,7 +91,7 @@ def test_status_reports_the_bind_without_secrets(tmp_path: Path):
         "workspace": str(tmp_path.resolve()),
         "pairing_state": "unpaired",
         "session": False,
-        "gpu": "not_implemented",
+        "gpu": probe_local_gpu().as_dict(),
         "runtime": "local",
     }
     assert "token" not in payload
@@ -102,8 +103,12 @@ def test_status_reports_the_bind_without_secrets(tmp_path: Path):
     assert 'data-pairing="unpaired"' in page.text
     assert "未配对" in page.text
     assert 'data-runtime="local"' in page.text
-    assert 'data-gpu="not_implemented"' in page.text
-    assert "尚未实现" in page.text
+    gpu = payload["gpu"]
+    assert isinstance(gpu, dict)
+    assert f'data-gpu-available="{"true" if gpu["available"] else "false"}"' in page.text
+    assert f'data-gpu-count="{gpu["device_count"]}"' in page.text
+    assert "尚未实现" not in page.text
+    assert "未连接" not in page.text
     assert str(tmp_path.resolve()) in page.text
     assert "0.0.0.0" not in page.text
     assert not (tmp_path / ".football-ai").exists()

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="lede">这里显示这次本机进程的监听地址、工作区和配对状态。GPU 探测还没有接入，不会显示显卡名称。</p>
+<p class="lede">这里显示这次本机进程的监听地址、工作区、配对状态，以及本机显卡探测。探测不到显卡时不写设备名。</p>
 <section class="facts">
   <article class="card fact">
     <span>监听地址</span>
@@ -16,7 +16,7 @@
   </article>
   <article class="card fact">
     <span>GPU</span>
-    <strong data-gpu="not_implemented">未连接</strong>
+    <strong data-gpu-available="{% if gpu.available %}true{% else %}false{% endif %}" data-gpu-count="{{ gpu.device_count }}" data-gpu-selected="{{ gpu.selected_device }}" data-gpu-reason="{{ gpu.reason or '' }}">{% if gpu.available %}可用{% else %}不可用{% endif %}</strong>
   </article>
 </section>
 <section class="panel">
@@ -74,7 +74,36 @@
 </section>
 <section class="panel">
   <h2>GPU</h2>
-  <p><span class="status wait">未连接</span> 显卡探测尚未实现。本页不显示设备名或显存。分析任务仍按分析工作台里的设备选项启动，留空则沿用配置。</p>
+  {% if gpu.available %}
+  <p><span class="status ready">可用</span> 本机 PyTorch 看得到 {{ gpu.device_count }} 块 CUDA 设备。默认设备提示是 <code>{{ gpu.selected_device }}</code>{% if gpu.selected_index is not none %}，序号 <code data-gpu-selected-index>{{ gpu.selected_index }}</code>{% endif %}。</p>
+  {% if gpu.cuda_version %}
+  <p>CUDA 版本 <code data-cuda-version>{{ gpu.cuda_version }}</code>。</p>
+  {% else %}
+  <p data-cuda-version="">CUDA 版本未知。</p>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>序号</th><th>名称</th><th>显存</th></tr>
+      </thead>
+      <tbody>
+        {% for device in gpu.devices %}
+        <tr>
+          <td>{{ device.index }}</td>
+          <td data-gpu-name="{{ device.index }}">{% if device.name %}{{ device.name }}{% else %}名称未知{% endif %}</td>
+          <td data-gpu-vram="{{ device.index }}">{{ device.vram_label }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p><span class="status wait">不可用</span> <span data-gpu-message>{{ gpu.message }}</span></p>
+  {% if gpu.cuda_version %}
+  <p>CUDA 版本 <code data-cuda-version>{{ gpu.cuda_version }}</code>。这只是 PyTorch 的构建版本，不表示有一块显卡。</p>
+  {% endif %}
+  {% endif %}
+  <p>分析任务仍按分析工作台里的设备选项启动，留空则沿用配置。这里只报告这台电脑上的探测结果，不改那个选项。</p>
 </section>
 <section class="panel">
   <h2>视频与云端</h2>

@@ -137,6 +137,19 @@ def test_internal_links_resolve_and_external_links_stay_on_the_local_program():
                 assert fragment in fragment_ids, f"{name} -> {href}"
 
 
+def test_product_page_sells_the_outcome_and_labels_the_demo():
+    text = _read("product.html")
+    assert "让每一次跑动" in text
+    assert "三组本机数据" not in text
+    assert 'id="demo"' in text
+    assert 'id="maturity"' in text
+    assert "演示" in text
+    assert "真实本机输出" in text
+    assert "标定完成后显示" in text
+    assert "analysis-demo.svg" in text
+    assert "heatmap-overview.png" in text
+
+
 def test_homepage_has_the_required_modules_and_labels_real_output():
     text = _read("index.html")
     markup = _parse("index.html")

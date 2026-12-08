@@ -10,8 +10,9 @@ video when one was already written. It does not rewrite a run directory.
 The Zhecheng shell adds product navigation around those pages. Tracking,
 pitch, analytics, and reports only point at artifacts already on disk.
 Settings reports the process bind, the workspace, pairing for this
-browser, and a local GPU probe. The probe does not change analysis
-defaults. Pairing is added around this same host.
+browser, a local GPU probe, and a read-only runtime check. The probe
+does not change analysis defaults. The runtime check does not install
+packages or start a run. Pairing is added around this same host.
 """
 
 from __future__ import annotations
@@ -44,6 +45,11 @@ from football_ai.web.results import (
     results_href,
     results_link_for_directory,
     run_directory,
+)
+from football_ai.web.environment import (
+    EnvironmentReport,
+    check_environment,
+    unavailable_environment,
 )
 from football_ai.web.gpu import GpuStatus, probe_local_gpu, unavailable_gpu
 from football_ai.web.host_guard import HostGuardMiddleware
@@ -120,6 +126,7 @@ def create_app(
     host: str | None = None,
     port: int | None = None,
     gpu_status: GpuStatus | None = None,
+    environment: EnvironmentReport | None = None,
 ):
     """Build the Starlette app for one workspace directory.
 
@@ -136,6 +143,12 @@ def create_app(
     page can show a CUDA device without a real GPU. The default reads this
     machine through torch and reports unavailable when torch is missing.
     That result does not change the device chosen on the analysis page.
+
+    ``environment`` is an already finished read-only runtime check. Tests
+    pass one so the page can show readiness without optional packages or
+    ffmpeg. The default checks this process and the workspace. It does not
+    install packages, change PATH, download a model, or start a run.
+    ``/api/local/status`` stays the bind, pairing, and GPU payload.
     """
 
     listen_host = require_loopback_bind(DEFAULT_HOST if host is None else host)
@@ -460,6 +473,19 @@ def create_app(
             return unavailable_gpu("probe_failed")
         return found
 
+    def _environment_report() -> EnvironmentReport:
+        # A finished report is returned as-is. The live check ignores the
+        # query string. A probe that raises still produces a report.
+        if isinstance(environment, EnvironmentReport):
+            return environment
+        try:
+            found = check_environment(root)
+        except Exception:
+            return unavailable_environment()
+        if not isinstance(found, EnvironmentReport):
+            return unavailable_environment()
+        return found
+
     def _status_payload(request: Request) -> dict[str, object]:
         # Pairing state is this browser's record only: no token, hash, or
         # CSRF leaves this payload. GPU fields are the local probe.
@@ -519,6 +545,10 @@ def create_app(
 
     async def local_status(request: Request):
         return _private(JSONResponse(_status_payload(request)))
+
+    async def local_environment(_request: Request):
+        # Fixed imports and fixed ffmpeg/ffprobe argv. The URL is not a command.
+        return _private(JSONResponse(_environment_report().as_dict()))
 
     async def pair_start(request: Request):
         if not _origin_ok(request):
@@ -610,6 +640,7 @@ def create_app(
             error_message=MESSAGES[error_code] if error_code else "",
             notice=notice,
             gpu=_gpu_status(),
+            environment=_environment_report(),
         )
         response.headers["Referrer-Policy"] = "same-origin"
         return _private(response)
@@ -712,6 +743,7 @@ def create_app(
         Route("/settings/pair/authorize", settings_pair_authorize, methods=["POST"]),
         Route("/settings/pair/revoke", settings_pair_revoke, methods=["POST"]),
         Route("/api/local/status", local_status),
+        Route("/api/local/environment", local_environment),
         Route("/api/local/pair/start", pair_start, methods=["POST"]),
         Route("/api/local/pair/authorize", pair_authorize, methods=["POST"]),
         Route("/api/local/pair/revoke", pair_revoke, methods=["POST"]),

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="lede">这里显示这次本机进程的监听地址、工作区、配对状态，以及本机显卡探测。探测不到显卡时不写设备名。</p>
+<p class="lede">这里显示这次本机进程的监听地址、工作区、配对状态、本机显卡探测，以及基础分析的运行环境。探测不到显卡时不写设备名。环境检查只读，不安装依赖。</p>
 <section class="facts">
   <article class="card fact">
     <span>监听地址</span>
@@ -104,6 +104,27 @@
   {% endif %}
   {% endif %}
   <p>分析任务仍按分析工作台里的设备选项启动，留空则沿用配置。这里只报告这台电脑上的探测结果，不改那个选项。</p>
+</section>
+<section class="panel" data-env-ready="{% if environment.ready %}true{% else %}false{% endif %}" data-env-failures="{{ environment.required_failures|length }}">
+  <h2>运行环境</h2>
+  <p>
+    {% if environment.ready %}
+    <span class="status ready">可以开始基础分析</span>
+    {% else %}
+    <span class="status wait">还不能开始基础分析</span>
+    {% endif %}
+    这是只读检查，不安装依赖，不下载模型。检查时间 <code data-env-checked-at>{{ environment.checked_at }}</code>。
+  </p>
+  {% if environment.required_failures %}
+  <ul>
+    {% for item in environment.required_failures %}
+    <li data-env-check="{{ item.id }}" data-env-status="{{ item.status }}">{{ item.message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>基础分析所需项目都已通过。</p>
+  {% endif %}
+  <p class="hint">球衣 OCR、网页工作台（starlette、jinja2、uvicorn）和 GPU 不决定这里的就绪。命令行基础分析不需要网页工作台。看见 CUDA 不表示分析引擎会在 GPU 上成功，也不改变分析工作台里的设备选项。</p>
 </section>
 <section class="panel">
   <h2>视频与云端</h2>

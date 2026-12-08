@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">球员追踪只打开比赛结果里已经写好的球员与速度。没有这些文件时不显示数字。本页不编造坐标、速度或轨迹，空值也不会写成 0。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code></p>
+{% include "_problem.html" %}
+{% if problem is none and runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>运行</th>
+        <th>视频</th>
+        <th>轨迹</th>
+        <th>跑动</th>
+        <th>已有结果</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td>
+          <a class="name" href="{{ run.href }}">{{ run.run_id }}</a>
+          <span class="sub">{{ run.relative_path }}</span>
+        </td>
+        <td>{{ run.video_filename }}</td>
+        <td><span class="pill {{ run.result_tracks_kind }}">{{ run.result_tracks }}</span></td>
+        <td><span class="pill {{ run.result_physical_kind }}">{{ run.result_physical }}</span></td>
+        <td>
+          {% if run.results_href %}
+          <a href="{{ run.results_href }}#physical">查看球员与速度</a>
+          <span class="sub"><a href="{{ run.results_href }}#tracks">查看轨迹</a></span>
+          {% else %}
+          <span class="missing">没有可打开的球员或速度</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="hint">速度和距离的具体数值只在比赛结果页读取已有文件后显示。</p>
+{% elif problem is none %}
+<section class="panel">
+  <h2>没有可展示的球员或速度</h2>
+  <p>工作区里还没有分析运行。请先在比赛分析里启动已有引擎。本页不会编造一场比赛。</p>
+  <div class="actions"><a class="button" href="/analyze">打开分析工作台</a></div>
+</section>
+{% endif %}
+{% endblock %}

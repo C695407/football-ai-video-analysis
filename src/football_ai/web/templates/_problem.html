@@ -1,0 +1,11 @@
+{% if problem == "missing" %}
+<section class="panel">
+  <h2>工作区目录不存在</h2>
+  <p>没有可列出的运行。请创建该文件夹，或重新启动网站并换一个 <code>--workspace</code>。数量留空，因为目录还没被扫到。</p>
+</section>
+{% elif problem == "not_directory" %}
+<section class="panel">
+  <h2>工作区必须是文件夹</h2>
+  <p>当前路径是一个文件。把 <code>--workspace</code> 指到运行目录的父文件夹。</p>
+</section>
+{% endif %}

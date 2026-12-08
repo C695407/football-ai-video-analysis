@@ -43,7 +43,7 @@ _SOURCE_LABELS = {
     "not_detected": "不是检测",
     "other": "其他",
 }
-_TEAM_FILLS = {"0": "#14661c", "1": "#b8860b"}
+_TEAM_FILLS = {"0": "#1A1D21", "1": "#8E96A3"}
 
 
 def results_href(relative_path: str) -> str:
@@ -447,12 +447,12 @@ def _outside(
 
 def _dot_fill(source: str, class_name: object, team_id: object) -> str:
     if source == "inferred":
-        return "#6d2424"
+        return "#8C3A3A"
     if class_name == "ball":
-        return "#101611"
+        return "#3A414A"
     if isinstance(team_id, int) and not isinstance(team_id, bool):
-        return _TEAM_FILLS.get(str(team_id), "#526056")
-    return "#526056"
+        return _TEAM_FILLS.get(str(team_id), "#6A7380")
+    return "#6A7380"
 
 
 def _svg_pitch(

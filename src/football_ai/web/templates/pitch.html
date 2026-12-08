@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">球场可视化只打开已经写好的轨迹和热力图。实时画面尚未实现。没有坐标时不绘制假轨迹。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code></p>
+{% include "_problem.html" %}
+{% if problem is none and runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>运行</th>
+        <th>视频</th>
+        <th>轨迹</th>
+        <th>热力图</th>
+        <th>已有结果</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td>
+          <a class="name" href="{{ run.href }}">{{ run.run_id }}</a>
+          <span class="sub">{{ run.relative_path }}</span>
+        </td>
+        <td>{{ run.video_filename }}</td>
+        <td><span class="pill {{ run.result_tracks_kind }}">{{ run.result_tracks }}</span></td>
+        <td><span class="pill {{ run.result_heatmaps_kind }}">{{ run.result_heatmaps }}</span></td>
+        <td>
+          {% if run.results_href %}
+          <a href="{{ run.results_href }}#tracks">查看轨迹</a>
+          <span class="sub"><a href="{{ run.results_href }}#heatmaps">查看热力图</a></span>
+          {% else %}
+          <span class="missing">没有可打开的球场图</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="hint">坐标和图只来自比赛结果页读到的文件。这一页本身不画点。</p>
+{% elif problem is none %}
+<section class="panel">
+  <h2>没有可展示的球场</h2>
+  <p>工作区里还没有分析运行。实时球场画面尚未实现，这里也不会画一场不存在的比赛。</p>
+  <div class="actions"><a class="button" href="/analyze">打开分析工作台</a></div>
+</section>
+{% endif %}
+{% endblock %}

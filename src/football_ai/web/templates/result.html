@@ -78,20 +78,20 @@
   {% if result.plot %}
   <div class="pitch-map">
     <svg viewBox="0 0 {{ result.plot.width }} {{ result.plot.height }}" role="img" aria-label="球场轨迹">
-      <rect x="{{ result.plot.pitch.x }}" y="{{ result.plot.pitch.y }}" width="{{ result.plot.pitch.w }}" height="{{ result.plot.pitch.h }}" fill="#c5e4c2" stroke="#14661c" stroke-width="2"></rect>
+      <rect x="{{ result.plot.pitch.x }}" y="{{ result.plot.pitch.y }}" width="{{ result.plot.pitch.w }}" height="{{ result.plot.pitch.h }}" fill="#F4F5F7" stroke="#2A2E33" stroke-width="2"></rect>
       {% for box in result.plot.boxes %}
-      <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.w }}" height="{{ box.h }}" fill="none" stroke="#14661c" stroke-width="1.5"></rect>
+      <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.w }}" height="{{ box.h }}" fill="none" stroke="#2A2E33" stroke-width="1.5"></rect>
       {% endfor %}
-      <line x1="{{ result.plot.halfway.x1 }}" y1="{{ result.plot.halfway.y1 }}" x2="{{ result.plot.halfway.x2 }}" y2="{{ result.plot.halfway.y2 }}" stroke="#14661c" stroke-width="1.5"></line>
+      <line x1="{{ result.plot.halfway.x1 }}" y1="{{ result.plot.halfway.y1 }}" x2="{{ result.plot.halfway.x2 }}" y2="{{ result.plot.halfway.y2 }}" stroke="#2A2E33" stroke-width="1.5"></line>
       {% if result.plot.circle %}
-      <circle cx="{{ result.plot.circle.cx }}" cy="{{ result.plot.circle.cy }}" r="{{ result.plot.circle.r }}" fill="none" stroke="#14661c" stroke-width="1.5"></circle>
+      <circle cx="{{ result.plot.circle.cx }}" cy="{{ result.plot.circle.cy }}" r="{{ result.plot.circle.r }}" fill="none" stroke="#2A2E33" stroke-width="1.5"></circle>
       {% endif %}
       {% for dot in result.plot.dots %}
       <circle cx="{{ dot.cx }}" cy="{{ dot.cy }}" r="{% if dot.outside %}5.5{% else %}4{% endif %}" fill="{{ dot.fill }}" data-source="{{ dot.source }}" data-x="{{ dot.x_value }}" data-y="{{ dot.y_value }}"></circle>
       {% endfor %}
     </svg>
   </div>
-  <p class="hint">绿点和金色点是两队检测。深色点是球或未分队。红色点是推断，不是检测。</p>
+  <p class="hint">深色点和银色点是两队检测。更浅的点是球或未分队。暗红点是推断，不是检测。</p>
   {% elif result.pitch_known %}
   <p>没有成对的米制坐标可以画到球场上。</p>
   {% endif %}

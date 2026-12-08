@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">数据分析的独立图表尚未实现。下面只统计工作区里的运行和文件数量，不是进球、跑动或速度。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code></p>
+<section class="stats">
+  <article class="card"><span>运行</span><p class="stat" data-stat="runs">{% if summary.runs is none %}—{% else %}{{ summary.runs }}{% endif %}</p></article>
+  <article class="card"><span>已有质量报告</span><p class="stat" data-stat="quality">{% if summary.quality is none %}—{% else %}{{ summary.quality }}{% endif %}</p></article>
+  <article class="card"><span>已有标准轨迹</span><p class="stat" data-stat="export">{% if summary.export is none %}—{% else %}{{ summary.export }}{% endif %}</p></article>
+</section>
+<p class="hint">这些数字在目录不存在时留空，不用 0 代替尚未扫描的工作区。</p>
+{% include "_problem.html" %}
+{% if problem is none and runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>运行</th>
+        <th>视频</th>
+        <th>跑动文件</th>
+        <th>入口</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td><a class="name" href="{{ run.href }}">{{ run.run_id }}</a></td>
+        <td>{{ run.video_filename }}</td>
+        <td><span class="pill {{ run.result_physical_kind }}">{{ run.result_physical }}</span></td>
+        <td>
+          {% if run.results_href %}
+          <a href="{{ run.results_href }}#physical">打开比赛结果</a>
+          {% else %}
+          <span class="missing">未生成</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif problem is none %}
+<section class="panel">
+  <h2>还没有运行可以汇总</h2>
+  <p>工作区里还没有 <code>run_manifest.json</code>。这里不会画空图表，也不会把缺少的比赛记成 0 个进球或 0 的速度。</p>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>还没有接到的部分</h2>
+  <p>对比、筛选和俱乐部名单都还没有。数据质量和数据导出仍是即将推出，不能在这里下载 JSONL 或 CSV。</p>
+</section>
+{% endblock %}

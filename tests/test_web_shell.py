@@ -167,10 +167,12 @@ def test_brand_site_is_static_and_opens_only_the_local_workbench():
         lowered = text.lower()
         assert "localhost" not in lowered
         assert "0.0.0.0" not in lowered
-        assert "https://" not in lowered
         assert "127.0.0.1:8765" in text
         for match in re.findall(r"https?://[^\s\"'<]+", text, flags=re.I):
-            assert match.startswith("http://127.0.0.1:8765"), f"{page.name} -> {match}"
+            allowed = match.startswith("http://127.0.0.1:8765") or match.startswith(
+                ("https://commons.wikimedia.org/", "https://creativecommons.org/licenses/")
+            )
+            assert allowed, f"{page.name} -> {match}"
         assert 'href="css/site.css"' in text or "href='css/site.css'" in text
     download = (PUBLIC / "download.html").read_text(encoding="utf-8")
     assert "尚未提供" in download

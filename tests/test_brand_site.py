@@ -33,6 +33,9 @@ REQUIRED_ASSETS = (
     "assets/workbench-settings.png",
     "assets/workbench-library.png",
     "assets/tracking-stage.svg",
+    "assets/clasico-campnou-full-2010.jpg",
+    "assets/clasico-campnou-2010.jpg",
+    "assets/clasico-players-2011.jpg",
 )
 INDEX_SECTIONS = (
     "capabilities",
@@ -44,6 +47,10 @@ INDEX_SECTIONS = (
 )
 FORBIDDEN = ("SkillCorner", "skillcorner", "Hudl", "hudl", "登录", "FIFA", "准确率")
 ALLOWED_REMOTE = ("http://127.0.0.1:8765/", "tel:+8619733418316")
+ATTRIBUTION_PREFIXES = (
+    "https://commons.wikimedia.org/",
+    "https://creativecommons.org/licenses/",
+)
 
 
 class _Markup(HTMLParser):
@@ -121,7 +128,7 @@ def test_internal_links_resolve_and_external_links_stay_on_the_local_program():
     for name in HTML_PAGES:
         markup = _parse(name)
         for href in markup.hrefs:
-            if href.startswith(ALLOWED_REMOTE):
+            if href.startswith(ALLOWED_REMOTE) or href.startswith(ATTRIBUTION_PREFIXES):
                 continue
             if href.startswith("#"):
                 assert href[1:] in markup.ids, f"{name} missing {href}"
@@ -146,7 +153,8 @@ def test_product_page_sells_the_outcome_and_labels_the_demo():
     assert "演示" in text
     assert "真实本机输出" in text
     assert "标定完成后显示" in text
-    assert "analysis-demo.svg" in text
+    assert "clasico-campnou-2010.jpg" in text
+    assert "比赛照片" in text
     assert "heatmap-overview.png" in text
 
 
@@ -156,7 +164,8 @@ def test_homepage_has_the_required_modules_and_labels_real_output():
     for section_id in INDEX_SECTIONS:
         assert section_id in markup.ids
     assert "真实本机输出" in text
-    assert "示意图" in text
+    assert "clasico-campnou-full-2010.jpg" in text
+    assert "比赛照片" in text
     assert "职业球队" in text and "青训机构" in text
     assert "足球学校" in text and "赛事分析团队" in text
     assert "workbench-home.png" in text

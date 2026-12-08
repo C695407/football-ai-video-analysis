@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,23 @@ def _state_text(workspace: Path) -> str:
     return (workspace / STATE_DIR_NAME / STATE_FILE_NAME).read_text(encoding="utf-8")
 
 
+def _assert_private_state_file(workspace: Path) -> None:
+    """The pairing file exists and, on POSIX, is mode 0600 in a 0700 directory.
+
+    Production always calls ``os.open(..., 0o600)`` and ``os.chmod``. Windows
+    NTFS does not record those Unix bits, so ``st_mode & 0o777`` stays 0o666
+    (438) after ``chmod(0o600)``. Do not treat that readback as the permission.
+    """
+
+    state_dir = workspace / STATE_DIR_NAME
+    state_file = state_dir / STATE_FILE_NAME
+    assert state_file.is_file()
+    if os.name != "posix":
+        return
+    assert state_file.stat().st_mode & 0o777 == 0o600
+    assert state_dir.stat().st_mode & 0o777 == 0o700
+
+
 def test_successful_pairing_sets_a_strict_cookie_and_hides_the_token(tmp_path: Path, capsys):
     app = create_app(tmp_path)
     with open_client(app) as client:
@@ -45,8 +63,7 @@ def test_successful_pairing_sets_a_strict_cookie_and_hides_the_token(tmp_path: P
         assert started["token"] not in stored
         assert started["csrf"] not in stored
         assert json.loads(stored)["pairing"]["revoked"] is False
-        mode = (tmp_path / STATE_DIR_NAME / STATE_FILE_NAME).stat().st_mode & 0o777
-        assert mode == 0o600
+        _assert_private_state_file(tmp_path)
         status = client.get("/api/local/status")
         assert status.json()["pairing_state"] == "pending_auth"
         assert status.json()["session"] is False

@@ -625,6 +625,13 @@ class LocalAuthStore:
         return data
 
     def _write(self, data: dict[str, object]) -> bool:
+        """Replace the pairing file. POSIX leaves it at mode 0600 in a 0700 directory.
+
+        ``os.open(..., 0o600)`` and ``os.chmod`` run on every platform. Windows
+        NTFS does not honor those Unix bits and does not gain an ACL here;
+        ``st_mode & 0o777`` commonly stays 0o666. The payload is still hashes only.
+        """
+
         payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

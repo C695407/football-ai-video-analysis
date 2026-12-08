@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="lede">这是给这台电脑用的比赛工作台。视频和计算结果都留在本机，页面不会上传比赛，也没有账号。检测、追踪和报告仍由已有的分析引擎完成。</p>
+<p class="lede">这是{{ brand_name }}给这台电脑用的比赛工作台。视频和计算结果都留在本机，页面不会上传比赛，也没有账号。检测、追踪和报告仍由已有的分析引擎完成。仪表盘只统计工作区里已经写好的运行和文件，不编造球员、速度或轨迹。</p>
 <p class="workspace">当前工作区 <code>{{ workspace }}</code></p>
 <section class="stats">
   <article class="card"><span>运行</span><p class="stat" data-stat="runs">{% if summary.runs is none %}—{% else %}{{ summary.runs }}{% endif %}</p></article>
@@ -12,6 +12,8 @@
   <a class="button quiet" href="/results">打开比赛结果</a>
   <a class="button quiet" href="/analyze">打开分析工作台</a>
   <a class="button quiet" href="/jobs">查看任务</a>
+  <a class="button quiet" href="/tracking">打开球员追踪</a>
+  <a class="button quiet" href="/settings">打开设置</a>
 </div>
 {% if problem == "missing" %}
 <section class="panel">
@@ -47,12 +49,54 @@
 </section>
 {% endif %}
 <section class="panel">
+  <h2>模块</h2>
+  <p>可用的入口接到已经存在的本机功能。未连接或尚未实现的模块只标明状态，不显示假比赛。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模块</th><th>状态</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><a class="name" href="/analyze">比赛分析</a></td>
+          <td><span class="status ready">可用</span></td>
+          <td>分析工作台。启动现有的 <code>football-ai run</code>，不上传视频。</td>
+        </tr>
+        <tr>
+          <td><a class="name" href="/tracking">球员追踪</a></td>
+          <td><span class="status ready">只读已有结果</span></td>
+          <td>有球员或速度文件时，打开比赛结果里的真实表格。没有文件就不显示数字。</td>
+        </tr>
+        <tr>
+          <td><a class="name" href="/pitch">球场可视化</a></td>
+          <td><span class="status wait">实时画面尚未实现</span></td>
+          <td>已有轨迹和热力图仍在比赛结果里只读查看。</td>
+        </tr>
+        <tr>
+          <td><a class="name" href="/analytics">数据分析</a></td>
+          <td><span class="status wait">尚未实现</span></td>
+          <td>独立图表还没有。上面的数字只是运行和文件的数量。</td>
+        </tr>
+        <tr>
+          <td><a class="name" href="/reports">比赛报告</a></td>
+          <td><span class="status ready">只读文件是否已有</span></td>
+          <td>标明 report.json 和 report.html 在不在。不能下载，也不另排一版报告。</td>
+        </tr>
+        <tr>
+          <td><a class="name" href="/settings">设置</a></td>
+          <td><span class="status ready">本机状态</span></td>
+          <td>默认监听、工作区路径。配对未连接，GPU 探测尚未实现。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="panel">
   <h2>这一版做什么</h2>
   <ul>
     <li>首页和比赛库只读取工作区里已经写好的运行目录。浏览它们不会改写分析结果。</li>
     <li>分析工作台可以选择本机视频路径，填写引擎已有的参数，并启动 <code>football-ai run</code>。视频不会通过浏览器上传。</li>
     <li>任务页列出分析工作台启动的分析，显示进度、日志和失败原因。打开任务或比赛库不会改写分析结果。</li>
     <li>比赛结果读取已经写好的球场轨迹、跑动数据、热力图，以及生成过的标注视频。没有标注视频时不会重新编码。浏览不会改写运行目录。</li>
+    <li>球员追踪、球场可视化和比赛报告只导航到这些已有结果，或标明尚未生成。它们不编造坐标、速度或轨迹。</li>
     <li>数据质量、数据导出和俱乐部仍标着即将推出。这些页面不能下载文件。</li>
     <li>命令行仍然可用：<code>football-ai run</code>、<code>football-ai quality</code>、<code>football-ai export-tracks</code>。</li>
   </ul>

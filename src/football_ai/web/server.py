@@ -6,6 +6,10 @@ The analysis page starts the existing CLI and does not accept a video upload.
 The jobs page shows progress, the log, and failures for those starts.
 The results page reads tracks, physical data, heatmaps, and an annotated
 video when one was already written. It does not rewrite a run directory.
+
+The Zhecheng shell adds product navigation around those pages. Tracking,
+pitch, analytics, and reports only point at artifacts already on disk.
+Settings states that pairing and GPU detection are not implemented.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from football_ai.errors import MissingWebDependencyError
+from football_ai.web.brand import BRAND_NAME, BRAND_NAME_EN, BRAND_PRODUCT
 from football_ai.web.discovery import (
     ArtifactFlags,
     RunRecord,
@@ -38,6 +43,7 @@ from football_ai.web.results import (
     results_link_for_directory,
     run_directory,
 )
+from football_ai.web.settings import DEFAULT_HOST, DEFAULT_PORT
 from football_ai.web.workbench import (
     MAX_FORM_BYTES,
     BrowseView,
@@ -58,14 +64,19 @@ from football_ai.web.workbench import (
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 NAV: tuple[dict[str, object], ...] = (
-    {"key": "home", "href": "/", "label": "首页", "later": False},
-    {"key": "library", "href": "/library", "label": "比赛库", "later": False},
-    {"key": "analyze", "href": "/analyze", "label": "分析工作台", "later": False},
-    {"key": "jobs", "href": "/jobs", "label": "任务", "later": False},
-    {"key": "results", "href": "/results", "label": "比赛结果", "later": False},
-    {"key": "quality", "href": "/quality", "label": "数据质量", "later": True},
-    {"key": "export", "href": "/export", "label": "数据导出", "later": True},
-    {"key": "clubs", "href": "/clubs", "label": "俱乐部", "later": True},
+    {"key": "home", "href": "/", "label": "仪表盘", "en": "Dashboard", "group": "product"},
+    {"key": "analyze", "href": "/analyze", "label": "比赛分析", "en": "Match Analysis", "group": "product"},
+    {"key": "tracking", "href": "/tracking", "label": "球员追踪", "en": "Player Tracking", "group": "product"},
+    {"key": "pitch", "href": "/pitch", "label": "球场可视化", "en": "Pitch Visualization", "group": "product"},
+    {"key": "analytics", "href": "/analytics", "label": "数据分析", "en": "Data Analytics", "group": "product"},
+    {"key": "reports", "href": "/reports", "label": "比赛报告", "en": "Match Reports", "group": "product"},
+    {"key": "settings", "href": "/settings", "label": "设置", "en": "Settings", "group": "product"},
+    {"key": "library", "href": "/library", "label": "比赛库", "en": "Library", "group": "workbench"},
+    {"key": "jobs", "href": "/jobs", "label": "任务", "en": "Jobs", "group": "workbench"},
+    {"key": "results", "href": "/results", "label": "比赛结果", "en": "Results", "group": "workbench"},
+    {"key": "quality", "href": "/quality", "label": "数据质量", "en": "Quality", "group": "later"},
+    {"key": "export", "href": "/export", "label": "数据导出", "en": "Export", "group": "later"},
+    {"key": "clubs", "href": "/clubs", "label": "俱乐部", "en": "Clubs", "group": "later"},
 )
 
 PLACEHOLDERS: dict[str, dict[str, str]] = {
@@ -110,6 +121,9 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
     def render(request: Request, name: str, active: str, status_code: int = 200, **context):
         context["active"] = active
         context["nav"] = NAV
+        context["brand_name"] = BRAND_NAME
+        context["brand_name_en"] = BRAND_NAME_EN
+        context["brand_product"] = BRAND_PRODUCT
         return templates.TemplateResponse(request, name, context, status_code=status_code)
 
     async def homepage(request: Request):
@@ -119,8 +133,8 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             request,
             "home.html",
             "home",
-            title="比赛工作台",
-            eyebrow="本机",
+            title="仪表盘",
+            eyebrow="Dashboard",
             workspace=str(scan.root),
             problem=_problem(scan),
             summary=_summary(scan),
@@ -174,7 +188,7 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             "analyze",
             status_code=status_code,
             title="分析工作台",
-            eyebrow="本机",
+            eyebrow="Match Analysis",
             workspace=str(root),
             values=values,
             errors=errors,
@@ -355,6 +369,46 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
             raise HTTPException(status_code=404)
         return FileResponse(target, media_type=media_type_for(target))
 
+    def product_page(request: Request, template: str, active: str, title: str, eyebrow: str):
+        scan = discover_runs(root)
+        return render(
+            request,
+            template,
+            active,
+            title=title,
+            eyebrow=eyebrow,
+            workspace=str(scan.root),
+            problem=_problem(scan),
+            summary=_summary(scan),
+            runs=[run_view(run) for run in scan.runs],
+        )
+
+    async def tracking(request: Request):
+        return product_page(request, "tracking.html", "tracking", "球员追踪", "Player Tracking")
+
+    async def pitch(request: Request):
+        return product_page(request, "pitch.html", "pitch", "球场可视化", "Pitch Visualization")
+
+    async def analytics(request: Request):
+        return product_page(request, "analytics.html", "analytics", "数据分析", "Data Analytics")
+
+    async def reports(request: Request):
+        return product_page(request, "reports.html", "reports", "比赛报告", "Match Reports")
+
+    async def settings_page(request: Request):
+        # Pairing tokens, CSRF, and DNS-rebinding checks are not implemented.
+        # This page only reports that those controls, and GPU detection, are absent.
+        return render(
+            request,
+            "settings.html",
+            "settings",
+            title="设置",
+            eyebrow="Settings",
+            workspace=str(root),
+            listen_host=DEFAULT_HOST,
+            listen_port=DEFAULT_PORT,
+        )
+
     def placeholder(key: str):
         page = PLACEHOLDERS[key]
 
@@ -387,15 +441,26 @@ def create_app(workspace: Path, *, runner: object | None = None, cwd: Path | Non
 
     routes = [
         Route("/", homepage),
+        Route("/dashboard", homepage),
         Route("/library", library),
         Route("/library/view", run_detail),
         Route("/analyze", analyze, methods=["GET", "POST"]),
+        Route("/match-analysis", analyze, methods=["GET", "POST"]),
         Route("/analyze/started", analyze_started),
         Route("/jobs", jobs_page),
         Route("/jobs/view", job_page),
         Route("/results", results_page),
         Route("/results/view", results_detail),
         Route("/results/media", results_media),
+        Route("/tracking", tracking),
+        Route("/player-tracking", tracking),
+        Route("/pitch", pitch),
+        Route("/pitch-visualization", pitch),
+        Route("/analytics", analytics),
+        Route("/data-analytics", analytics),
+        Route("/reports", reports),
+        Route("/match-reports", reports),
+        Route("/settings", settings_page),
         Route("/quality", placeholder("quality")),
         Route("/export", placeholder("export")),
         Route("/clubs", placeholder("clubs")),
@@ -527,6 +592,10 @@ def run_view(run: RunRecord) -> dict[str, object]:
         "result_heatmaps_kind": "ok" if flags.heatmaps_index else "no",
         "result_video": "已有" if flags.annotated else "未生成",
         "result_video_kind": "ok" if flags.annotated else "no",
+        "report_json": "已有" if flags.report_json else "未生成",
+        "report_json_kind": "ok" if flags.report_json else "no",
+        "report_html": "已有" if flags.report_html else "未生成",
+        "report_html_kind": "ok" if flags.report_html else "no",
     }
 
 

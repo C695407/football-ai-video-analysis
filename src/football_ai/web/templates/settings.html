@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">这里只说明这台电脑上的工作台状态。配对和 GPU 探测都还没有接入，页面不会假装已经连上。</p>
+<section class="facts">
+  <article class="card fact">
+    <span>默认监听</span>
+    <strong>{{ listen_host }}</strong>
+  </article>
+  <article class="card fact">
+    <span>默认端口</span>
+    <strong>{{ listen_port }}</strong>
+  </article>
+  <article class="card fact">
+    <span>安全配对</span>
+    <strong>未连接</strong>
+  </article>
+  <article class="card fact">
+    <span>GPU</span>
+    <strong>未连接</strong>
+  </article>
+</section>
+<section class="panel">
+  <h2>本机监听</h2>
+  <p>默认只监听 <code>{{ listen_host }}</code>，端口 <code>{{ listen_port }}</code>。启动 <code>football-ai web</code> 时，命令行会打印实际地址。不传 <code>--host</code> 时不会监听所有网卡。本页不探测当前套接字，也没有改成公网监听的开关。</p>
+</section>
+<section class="panel">
+  <h2>工作区</h2>
+  <p>当前工作区 <code>{{ workspace }}</code>。比赛库、任务和比赛结果都从这里读取已经写好的运行目录。本页不改这个路径。</p>
+</section>
+<section class="panel">
+  <h2>安全配对</h2>
+  <p><span class="status wait">未连接</span> 配对令牌尚未实现。本机组件还没有和云端账号配对。不要把这一页当成已经配对。</p>
+</section>
+<section class="panel">
+  <h2>GPU</h2>
+  <p><span class="status wait">未连接</span> 显卡探测尚未实现。本页不显示设备名或显存。分析任务仍按分析工作台里的设备选项启动，留空则沿用配置。</p>
+</section>
+<section class="panel">
+  <h2>视频与云端</h2>
+  <p>视频留在这台电脑，不通过这个工作台上传。云端不做这里的 AI 计算。分析仍由本机上的现有引擎完成。</p>
+</section>
+{% endblock %}

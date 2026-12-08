@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="lede">比赛报告只标明运行目录里是否已有 report.json 和 report.html。本页不能下载，也不另排一版报告。独立报告版式尚未实现。</p>
+<p class="workspace">工作区 <code>{{ workspace }}</code></p>
+{% include "_problem.html" %}
+{% if problem is none and runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>运行</th>
+        <th>视频</th>
+        <th>report.json</th>
+        <th>report.html</th>
+        <th>入口</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td>
+          <a class="name" href="{{ run.href }}">{{ run.run_id }}</a>
+          <span class="sub">{{ run.relative_path }}</span>
+        </td>
+        <td>{{ run.video_filename }}</td>
+        <td><span class="pill {{ run.report_json_kind }}">{{ run.report_json }}</span></td>
+        <td><span class="pill {{ run.report_html_kind }}">{{ run.report_html }}</span></td>
+        <td>
+          <a href="{{ run.href }}">比赛库里的文件清单</a>
+          {% if run.results_href %}<span class="sub"><a href="{{ run.results_href }}">打开比赛结果</a></span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif problem is none %}
+<section class="panel">
+  <h2>还没有可标明的比赛报告</h2>
+  <p>工作区里还没有分析运行。报告文件如果以后写在运行目录里，这一页也只标明它在不在。</p>
+</section>
+{% endif %}
+{% endblock %}

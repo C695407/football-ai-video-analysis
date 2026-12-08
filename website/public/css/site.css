@@ -808,6 +808,12 @@ a.text-link { color: var(--navy); font-weight: 650; }
 .stage-bernabeu { object-position: center 52%; }
 .stage-goal { object-position: center 58%; }
 .stage-players { object-position: center 46%; }
+.stage-spain { object-position: center 74%; }
+.stage-westham { object-position: center 68%; }
+.stage-cape { object-position: center 62%; }
+.stage-portugal { object-position: center 46%; }
+
+.match-band img.band-portugal { object-position: center 48%; }
 
 .stage-shade {
   position: absolute;

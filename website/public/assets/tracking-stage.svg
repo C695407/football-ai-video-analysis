@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" role="img">
+<title>足球场追踪示意图</title>
+<desc>银色标线的球场示意图，带有示意轨迹。不是一场比赛的分析结果。</desc>
+<rect width="960" height="620" fill="#0B0C0E"/>
+<g fill="none" stroke="#C8CDD6" stroke-width="1.6">
+<rect x="78.0" y="46.0" width="804.0" height="520.0"/>
+<line x1="480.0" y1="46.0" x2="480.0" y2="566.0"/>
+<circle cx="480.0" cy="306.0" r="70.1"/>
+<circle cx="480.0" cy="306.0" r="3" fill="#C8CDD6" stroke="none"/>
+<rect x="78.0" y="151.8" width="126.3" height="308.3"/>
+<rect x="78.0" y="236.0" width="42.1" height="140.1"/>
+<rect x="755.7" y="151.8" width="126.3" height="308.3"/>
+<rect x="839.9" y="236.0" width="42.1" height="140.1"/>
+</g>
+<g fill="#C8CDD6">
+<circle cx="162.2" cy="306.0" r="2.4"/>
+<circle cx="797.8" cy="306.0" r="2.4"/>
+</g>
+<g fill="none" stroke="#C8CDD6" stroke-width="1.6">
+<rect x="62.0" y="278.0" width="16.0" height="56.0"/>
+<rect x="882.0" y="278.0" width="16.0" height="56.0"/>
+</g>
+<g fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M215.8 397.8 L292.4 367.2 L353.7 382.5 L414.9 336.6 L476.2 351.9" stroke="#F4F5F7" opacity="0.85"/>
+<path d="M246.5 214.2 L338.3 229.5 L445.5 260.1 L522.1 290.7" stroke="#F4F5F7" opacity="0.85"/>
+<path d="M200.5 306.0 L277.1 275.4 L384.3 244.8" stroke="#F4F5F7" opacity="0.85"/>
+<path d="M675.3 413.1 L614.0 382.5 L552.7 397.8 L506.8 336.6" stroke="#8EA0BE" opacity="0.85"/>
+<path d="M736.5 229.5 L659.9 260.1 L598.7 244.8 L537.4 275.4" stroke="#8EA0BE" opacity="0.85"/>
+<path d="M767.1 321.3 L690.6 336.6 L629.3 306.0" stroke="#8EA0BE" opacity="0.85"/>
+</g>
+<g>
+<circle cx="476.2" cy="351.9" r="5.5" fill="#F4F5F7"/>
+<circle cx="522.1" cy="290.7" r="5.5" fill="#F4F5F7"/>
+<circle cx="384.3" cy="244.8" r="5.5" fill="#F4F5F7"/>
+<circle cx="506.8" cy="336.6" r="5.5" fill="#8EA0BE"/>
+<circle cx="537.4" cy="275.4" r="5.5" fill="#8EA0BE"/>
+<circle cx="629.3" cy="306.0" r="5.5" fill="#8EA0BE"/>
+<circle cx="491.5" cy="313.6" r="4" fill="none" stroke="#C8CDD6" stroke-width="1.5"/>
+</g>
+<g fill="#8E959F" font-family="Segoe UI, PingFang SC, sans-serif" font-size="12">
+<text x="78.0" y="588.0">0</text>
+<text x="466.0" y="588.0">52.5 m</text>
+<text x="864.0" y="588.0">105</text>
+</g>
+</svg>

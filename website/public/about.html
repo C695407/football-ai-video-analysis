@@ -3,50 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-brand-title="about">关于 · 哲诚足球 AI 平台</title>
-  <link rel="stylesheet" href="css/site.css">
+  <title data-brand-title="about">关于我们 · 哲诚足球 AI 平台</title>
+  <meta name="description" content="哲诚（Zhecheng）做可在客户电脑运行的足球转播分析。联系电话 19733418316。">
+  <meta name="theme-color" content="#090A0C">
   <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
+  <a class="skip" href="#content">跳到内容</a>
   <header class="site-header">
-    <a class="brand" href="index.html">
-      <span class="mark" aria-hidden="true">哲</span>
-      <span>
-        <strong data-brand="name">哲诚</strong>
-        <small data-brand="nameEn">Zhecheng</small>
-      </span>
-    </a>
-    <nav>
-      <a href="index.html">首页</a>
-      <a href="product.html">产品</a>
-      <a href="about.html" aria-current="page">关于</a>
-      <a href="start.html">进入分析</a>
-      <a href="download.html">安装包</a>
-    </nav>
+    <div class="header-bar">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">哲</span>
+        <span>
+          <strong data-brand="name">哲诚</strong>
+          <small data-brand="nameEn">Zhecheng</small>
+        </span>
+      </a>
+      <input class="nav-toggle" id="nav-toggle" type="checkbox">
+      <label class="nav-button" for="nav-toggle"><span class="when-closed">菜单</span><span class="when-open">关闭</span></label>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="product.html"><span class="zh">产品</span><span class="en">Product</span></a>
+        <a href="technology.html"><span class="zh">技术能力</span><span class="en">Technology</span></a>
+        <a href="solutions.html"><span class="zh">解决方案</span><span class="en">Solutions</span></a>
+        <a href="about.html" aria-current="page"><span class="zh">关于我们</span><span class="en">About</span></a>
+        <a class="nav-cta" href="start.html"><span class="zh">进入平台</span><span class="en">Open</span></a>
+      </nav>
+    </div>
   </header>
-  <main>
-    <p class="eyebrow">About</p>
-    <h1>关于<span data-brand="name">哲诚</span></h1>
-    <p class="lede"><span data-brand="name">哲诚</span>（<span data-brand="nameEn">Zhecheng</span>）把电视转播足球比赛的分析放在客户自己的电脑上。公网页只负责说明产品和引导安装。</p>
-    <section class="grid">
-      <article class="card">
-        <h2>公网</h2>
-        <p>品牌、产品介绍、进入分析的步骤，以及安装包状态。适合作为静态站点发布。页面不写死域名。</p>
-      </article>
-      <article class="card">
-        <h2>本机</h2>
-        <p>客户启动本机组件后，在那台电脑上选视频、看任务和结果。视频文件不出那台电脑。</p>
-      </article>
-      <article class="card">
-        <h2>引擎</h2>
-        <p>检测、追踪、标定、跑动和报告继续使用现有的本机分析引擎。这个网站不另算一套指标。</p>
-      </article>
+  <main id="content">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow">About</p>
+        <h1>关于<span data-brand="name">哲诚</span></h1>
+        <p class="lede"><span data-brand="name">哲诚</span>（<span data-brand="nameEn">Zhecheng</span>）做的是可在客户电脑上运行的足球转播分析。公网官网负责把产品讲清楚，并把人带到本机工作台。</p>
+      </div>
+    </section>
+    <section class="section">
+      <div class="split">
+        <div class="prose">
+          <h2>两套东西，分工不同</h2>
+          <p>公网官网是静态说明：产品、技术与安全、解决方案、关于，以及进入平台和安装包状态。它不接收比赛视频，也不做 AI 计算。</p>
+          <p>本机程序才是能工作的部分。它在你的电脑上运行，也在客户的电脑上运行。检测、追踪、标定、跑动、报告、配对和显卡探测都在那一台电脑里。</p>
+          <p>这里不写成立年份、办公地址和人数，因为这些没有作为公开信息放进产品。也不放客户标志或案例。</p>
+          <p><a class="text-link" href="start.html">进入本机平台</a></p>
+        </div>
+        <article class="card">
+          <p class="eyebrow">Contact</p>
+          <h2>电话</h2>
+          <a class="phone" href="tel:+8619733418316">19733418316</a>
+          <p>公开联系方式是这部电话。工作台地址是 <a class="text-link url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>。</p>
+        </article>
+      </div>
     </section>
   </main>
   <footer class="site-footer">
-    <p data-brand="product">哲诚足球 AI 平台</p>
-    <p>分析在客户本机完成。本站不接收比赛视频，也不做 AI 计算。</p>
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div>
+          <p class="footer-brand"><strong data-brand="name">哲诚</strong> <span data-brand="nameEn">Zhecheng</span></p>
+          <p data-brand="product">哲诚足球 AI 平台</p>
+          <p>分析程序跑在你的电脑上，也跑在客户的电脑上。公网官网不接收比赛视频，也不做 AI 计算。</p>
+        </div>
+        <div>
+          <p class="footer-label">页面</p>
+          <a href="index.html">首页</a>
+          <a href="product.html">产品</a>
+          <a href="technology.html">技术与安全</a>
+          <a href="solutions.html">解决方案</a>
+          <a href="about.html">关于我们</a>
+        </div>
+        <div>
+          <p class="footer-label">本机程序</p>
+          <a href="start.html">进入平台</a>
+          <a class="url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>
+          <a href="download.html">安装包</a>
+        </div>
+        <div>
+          <p class="footer-label">联系</p>
+          <a class="phone" href="tel:+8619733418316">19733418316</a>
+          <p>公开联系方式是这部电话。这里不填写地址。</p>
+        </div>
+      </div>
+      <p class="footer-note">安装包尚未提供。页面不写死公网域名。名称集中在 brand.js，正文里写着相同的默认文字。</p>
+    </div>
   </footer>
   <script src="brand.js"></script>
+  <script src="site.js"></script>
 </body>
 </html>

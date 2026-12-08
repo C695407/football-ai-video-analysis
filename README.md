@@ -177,7 +177,7 @@ macOS / Linux：
 
 然后在浏览器打开命令打印出来的地址。默认是 `http://127.0.0.1:8765/`。`--host` 和 `--port` 可以改，也可以用环境变量 `FOOTBALL_AI_WEB_HOST`、`FOOTBALL_AI_WEB_PORT`。不改的时候只监听本机回环地址。
 
-品牌静态站在 `website/public/`。用浏览器直接打开 `website/public/index.html` 即可预览。链接都是相对路径，以后可以把 `website/public` 作为 Cloudflare Pages 的发布目录。站上说明分析在客户本机完成，视频不上传，云端不做 AI 计算。「进入分析」不指向某一台电脑的回环地址。安装包尚未提供，目录里没有安装文件。名称和短文案集中在 `website/public/brand.js`，页面里写着相同的默认文字。不要在这里写死域名。
+品牌静态站在 `website/public/`。用浏览器直接打开 `website/public/index.html`，或在该目录启动静态文件服务。链接都是相对路径。Cloudflare Pages 的发布目录就是 `website/public`，不需要构建命令。站上说明分析程序跑在客户自己的电脑上，视频不上传，公网站不做 AI 计算。进入平台打开的是这台电脑上的 `http://127.0.0.1:8765/`：程序在哪台电脑启动，就只能在那台电脑的浏览器里打开。公网站没有账号，也没有口令。安装包尚未提供，目录里没有安装文件。名称和短文案集中在 `website/public/brand.js`，页面里写着相同的默认文字。不要在页面里写死公网域名。部署和预览步骤见 `website/README.md`。
 
 工作区按这个顺序决定，都不会使用仓库里写死的个人路径：
 
@@ -415,6 +415,9 @@ outputs/<run_id>/
 │   ├── collaboration-rules.md
 │   ├── license-ledger.md
 │   └── phase0-gates.md
+├── website/
+│   ├── README.md
+│   └── public/
 ├── src/football_ai/
 │   ├── cli.py
 │   ├── config.py

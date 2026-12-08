@@ -4,72 +4,173 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-brand-title="product">产品 · 哲诚足球 AI 平台</title>
-  <link rel="stylesheet" href="css/site.css">
+  <meta name="description" content="哲诚的本机产品：轨迹、跑动、热力图和报告，以及只在 127.0.0.1:8765 打开的工作台。">
+  <meta name="theme-color" content="#090A0C">
   <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
+  <a class="skip" href="#content">跳到内容</a>
   <header class="site-header">
-    <a class="brand" href="index.html">
-      <span class="mark" aria-hidden="true">哲</span>
-      <span>
-        <strong data-brand="name">哲诚</strong>
-        <small data-brand="nameEn">Zhecheng</small>
-      </span>
-    </a>
-    <nav>
-      <a href="index.html">首页</a>
-      <a href="product.html" aria-current="page">产品</a>
-      <a href="about.html">关于</a>
-      <a href="start.html">进入分析</a>
-      <a href="download.html">安装包</a>
-    </nav>
-  </header>
-  <main>
-    <p class="eyebrow">Product</p>
-    <h1>产品</h1>
-    <p class="lede">公网页介绍产品。真正的分析在客户本机组件里进行。下面标明现在能做的事，以及还没有做的事。</p>
-    <section class="panel">
-      <table>
-        <thead>
-          <tr><th>部分</th><th>现在</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>品牌站</td>
-            <td>介绍、关于、进入分析的引导，以及安装包说明。</td>
-          </tr>
-          <tr>
-            <td>本机工作台</td>
-            <td>客户在自己的电脑上打开。包含比赛分析、比赛库、任务和比赛结果。</td>
-          </tr>
-          <tr>
-            <td>球员追踪与球场</td>
-            <td>有真实运行结果时，在本机只读查看。没有结果时不显示假坐标或假速度。</td>
-          </tr>
-          <tr>
-            <td>比赛报告</td>
-            <td>本机只标明报告文件是否已经生成，不在这个网站上打开报告。</td>
-          </tr>
-          <tr>
-            <td>配对、显卡探测、安装包</td>
-            <td>尚未实现，或安装包尚未提供。</td>
-          </tr>
-          <tr>
-            <td>云端 AI</td>
-            <td>不做。视频不上传到这里。</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-    <div class="actions">
-      <a class="button" href="start.html">进入分析</a>
-      <a class="button quiet" href="download.html">查看安装包状态</a>
+    <div class="header-bar">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">哲</span>
+        <span>
+          <strong data-brand="name">哲诚</strong>
+          <small data-brand="nameEn">Zhecheng</small>
+        </span>
+      </a>
+      <input class="nav-toggle" id="nav-toggle" type="checkbox">
+      <label class="nav-button" for="nav-toggle"><span class="when-closed">菜单</span><span class="when-open">关闭</span></label>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="product.html" aria-current="page"><span class="zh">产品</span><span class="en">Product</span></a>
+        <a href="technology.html"><span class="zh">技术能力</span><span class="en">Technology</span></a>
+        <a href="solutions.html"><span class="zh">解决方案</span><span class="en">Solutions</span></a>
+        <a href="about.html"><span class="zh">关于我们</span><span class="en">About</span></a>
+        <a class="nav-cta" href="start.html"><span class="zh">进入平台</span><span class="en">Open</span></a>
+      </nav>
     </div>
+  </header>
+  <main id="content">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow">Product</p>
+        <h1>三组本机数据，一个只在这台电脑上打开的工作台</h1>
+        <p class="lede">轨迹、跑动、报告和热力图由客户电脑上的分析引擎写出。工作台是浏览器里的界面，地址是 <span class="url">127.0.0.1:8765</span>。公网站不另算一套指标。</p>
+        <div class="actions">
+          <a class="button" href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">打开本机工作台</a>
+          <a class="button quiet" href="index.html#visual">看真实输出</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="grid-3">
+        <article class="card">
+          <span class="index">01</span>
+          <h3>轨迹</h3>
+          <p>球员、门将、裁判和球的检测，镜头内追踪，以及跨镜头的身份。标定成功时写下球场上的米制坐标。标定失败时坐标留空，不估计画面外的位置。</p>
+        </article>
+        <article class="card">
+          <span class="index">02</span>
+          <h3>跑动</h3>
+          <p>在已有坐标上计算距离、最高速度和冲刺。切镜头、缺测和过快的跟踪跳变会把路径断开。没有标定轨迹的人，距离、速度和冲刺留空，不写成 0。</p>
+        </article>
+        <article class="card">
+          <span class="index">03</span>
+          <h3>报告与热力</h3>
+          <p>比赛报告、分项质量说明，以及球场平面上的热力图。标准轨迹可以由命令行从已有目录导出。工作台里的质量页和导出页还没有交付。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <header class="section-head">
+        <p class="eyebrow">Output</p>
+        <h2>真实热力图</h2>
+        <p>真实本机输出示意。来自一次约 20 秒的短窗分析，不是整场指标，也不是公网站生成的。图中绿色是原图球场，不是本站配色。</p>
+      </header>
+      <div class="grid-2">
+        <figure class="frame">
+          <img src="assets/heatmap-overview.png" width="420" height="272" alt="全场热力图，真实本机输出示意。">
+          <figcaption>全场。真实本机输出示意。</figcaption>
+        </figure>
+        <figure class="frame">
+          <img src="assets/player_T0-_10.png" width="420" height="272" alt="T0-#10 热力图，真实本机输出示意。">
+          <figcaption>T0-#10。真实本机输出示意。</figcaption>
+        </figure>
+        <figure class="frame">
+          <img src="assets/player_T1-_17.png" width="420" height="272" alt="T1-#17 热力图，真实本机输出示意。">
+          <figcaption>T1-#17。真实本机输出示意。</figcaption>
+        </figure>
+        <figure class="frame">
+          <img src="assets/player_E11.png" width="420" height="272" alt="E11 热力图，真实本机输出示意。">
+          <figcaption>E11。真实本机输出示意。</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <header class="section-head">
+        <p class="eyebrow">Workbench</p>
+        <h2>工作台现在交付到哪一步</h2>
+        <p>状态和本机程序一致。尚未实现的入口不会被写成已经可用。</p>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>模块</th><th>状态</th><th>现在做什么</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>仪表盘</td><td><span class="pill">可用</span></td><td>统计工作区里已经写好的运行和文件。没有结果时数字是 0 或留空，不编造球员。</td></tr>
+            <tr><td>比赛分析</td><td><span class="pill">可用</span></td><td>填写本机路径和已有参数，启动 <code>football-ai run</code>。不上传视频。</td></tr>
+            <tr><td>比赛库 / 任务 / 比赛结果</td><td><span class="pill">可用</span></td><td>读取已有目录、进度和结果。浏览不改写轨迹和报告。</td></tr>
+            <tr><td>球员追踪</td><td><span class="pill">只读已有结果</span></td><td>有球员或速度文件时打开真实表格。没有文件就不显示数字。</td></tr>
+            <tr><td>球场可视化</td><td><span class="pill">实时画面尚未实现</span></td><td>已有轨迹和热力图仍在比赛结果里查看。</td></tr>
+            <tr><td>数据分析</td><td><span class="pill">尚未实现</span></td><td>没有独立图表。仪表盘上的数字只是运行和文件的数量。</td></tr>
+            <tr><td>比赛报告</td><td><span class="pill">只读文件是否已有</span></td><td>标明 report.json 和 report.html 在不在。不在网站上另排一版报告。</td></tr>
+            <tr><td>设置</td><td><span class="pill">可用</span></td><td>监听地址、工作区、本机配对、显卡探测。</td></tr>
+            <tr><td>数据质量</td><td><span class="pill">工作台即将推出</span></td><td>命令行 <code>football-ai quality</code> 已经可以给已有目录补质量报告。</td></tr>
+            <tr><td>数据导出</td><td><span class="pill">工作台即将推出</span></td><td>命令行 <code>football-ai export-tracks</code> 已经可以补标准轨迹。不重采样成固定帧率。</td></tr>
+            <tr><td>俱乐部</td><td><span class="pill">即将推出</span></td><td>还没有俱乐部名单。球员编号不会被编成俱乐部名册。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="faq">
+        <details>
+          <summary>公网站能不能分析我上传的视频？</summary>
+          <p>不能。这个网站没有上传入口，也没有分析接口。视频只在启动了本机程序的那台电脑上处理。</p>
+        </details>
+        <details>
+          <summary>为什么工作台地址是 127.0.0.1:8765？</summary>
+          <p>因为程序只监听那台电脑自己。你的电脑和客户的电脑都用这个地址，但彼此打不开对方的工作台。</p>
+        </details>
+        <details>
+          <summary>有没有账号？</summary>
+          <p>没有云端账号，也没有口令。开始分析前的本机配对，只授权这一台浏览器。</p>
+        </details>
+        <details>
+          <summary>页面上的热力图是整场比赛吗？</summary>
+          <p>不是。那是一次约 20 秒短窗的真实本机输出，用来说明图长什么样，不是宣传用的全场成绩。</p>
+        </details>
+      </div>
+    </section>
   </main>
   <footer class="site-footer">
-    <p data-brand="product">哲诚足球 AI 平台</p>
-    <p>分析在客户本机完成。本站不接收比赛视频，也不做 AI 计算。</p>
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div>
+          <p class="footer-brand"><strong data-brand="name">哲诚</strong> <span data-brand="nameEn">Zhecheng</span></p>
+          <p data-brand="product">哲诚足球 AI 平台</p>
+          <p>分析程序跑在你的电脑上，也跑在客户的电脑上。公网官网不接收比赛视频，也不做 AI 计算。</p>
+        </div>
+        <div>
+          <p class="footer-label">页面</p>
+          <a href="index.html">首页</a>
+          <a href="product.html">产品</a>
+          <a href="technology.html">技术与安全</a>
+          <a href="solutions.html">解决方案</a>
+          <a href="about.html">关于我们</a>
+        </div>
+        <div>
+          <p class="footer-label">本机程序</p>
+          <a href="start.html">进入平台</a>
+          <a class="url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>
+          <a href="download.html">安装包</a>
+        </div>
+        <div>
+          <p class="footer-label">联系</p>
+          <a class="phone" href="tel:+8619733418316">19733418316</a>
+          <p>公开联系方式是这部电话。这里不填写地址。</p>
+        </div>
+      </div>
+      <p class="footer-note">安装包尚未提供。页面不写死公网域名。名称集中在 brand.js，正文里写着相同的默认文字。</p>
+    </div>
   </footer>
   <script src="brand.js"></script>
+  <script src="site.js"></script>
 </body>
 </html>

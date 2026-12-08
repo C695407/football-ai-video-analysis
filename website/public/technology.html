@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-brand-title="technology">技术与安全 · 哲诚足球 AI 平台</title>
+  <meta name="description" content="哲诚在客户电脑上完成检测、追踪、标定和跑动。工作台只监听 127.0.0.1，视频不上传。">
+  <meta name="theme-color" content="#090A0C">
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <a class="skip" href="#content">跳到内容</a>
+  <header class="site-header">
+    <div class="header-bar">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">哲</span>
+        <span>
+          <strong data-brand="name">哲诚</strong>
+          <small data-brand="nameEn">Zhecheng</small>
+        </span>
+      </a>
+      <input class="nav-toggle" id="nav-toggle" type="checkbox">
+      <label class="nav-button" for="nav-toggle"><span class="when-closed">菜单</span><span class="when-open">关闭</span></label>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="product.html"><span class="zh">产品</span><span class="en">Product</span></a>
+        <a href="technology.html" aria-current="page"><span class="zh">技术能力</span><span class="en">Technology</span></a>
+        <a href="solutions.html"><span class="zh">解决方案</span><span class="en">Solutions</span></a>
+        <a href="about.html"><span class="zh">关于我们</span><span class="en">About</span></a>
+        <a class="nav-cta" href="start.html"><span class="zh">进入平台</span><span class="en">Open</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="content">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="eyebrow">Technology</p>
+        <h1>流水线在客户电脑上，边界也画在这台电脑上</h1>
+        <p class="lede">公网站不跑模型，不保存视频，也不提供云端账号。下面是本机引擎实际的顺序，以及它拒绝做的事。</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <header class="section-head">
+        <p class="eyebrow">Pipeline</p>
+        <h2>一场分析怎么走完</h2>
+        <p>每一步都写进这次运行的目录。某一步关掉时记为跳过，不拿上一步的像素冒充距离。</p>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>步骤</th><th>写出什么</th><th>做不到时</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>探测视频</td><td>封装、时长、分辨率、帧率</td><td>探测不到就停止，不填猜测值</td></tr>
+            <tr><td>检测</td><td>球员、门将、裁判、球的框</td><td>未安装检测组件时会说明，不假装已经检出</td></tr>
+            <tr><td>追踪</td><td>镜头内轨迹和跨镜头身份</td><td>读不到帧时不猜测切镜头</td></tr>
+            <tr><td>球衣号码</td><td>多帧投票后的号码和身份键</td><td>票数不够就保持空号，不编造号码</td></tr>
+            <tr><td>球场标定</td><td>脚点的米制坐标</td><td>质量不够时坐标留空，不沿用上一个机位</td></tr>
+            <tr><td>跑动与热力</td><td>距离、速度、冲刺、热力图</td><td>没有标定轨迹时留空，不写成 0</td></tr>
+            <tr><td>比赛报告</td><td>report.json 和 report.html</td><td>缺了热力图或号码时，报告仍可完成</td></tr>
+            <tr><td>数据质量</td><td>镜头、帧、点三级说明</td><td>工作台页面尚未交付；命令行可以补写</td></tr>
+            <tr><td>标准轨迹</td><td>按真实分析帧导出的坐标</td><td>不补成固定 10 帧每秒。工作台导出页尚未交付</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="grid-3">
+        <article class="card">
+          <h3>坐标</h3>
+          <p>默认球场是 105 米 × 68 米。原点在近端边线与左侧球门线的交点。只有两个米制坐标都存在时，导出才会平移到球场中心。任一为空就留空。</p>
+        </article>
+        <article class="card">
+          <h3>不外推</h3>
+          <p>人离开画面、镜头没有标定、或白线不够时，位置是空的。空不是推断轨迹，也不是画面外的估计点。</p>
+        </article>
+        <article class="card">
+          <h3>采样</h3>
+          <p>标准轨迹用已经分析过的帧和真实时间戳。不把坐标复制到没有分析过的时间格子上，也不声称那是一份完整的固定帧率采样。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="section">
+        <header class="section-head">
+          <p class="eyebrow">Security</p>
+          <h2>安全边界</h2>
+        </header>
+        <div class="grid-2">
+          <article class="card">
+            <h3>只听这台电脑</h3>
+            <p>默认绑定 127.0.0.1，端口 8765。向所有网卡打开会被拒绝。别的设备连不上，即使请求里写了本机地址。</p>
+          </article>
+          <article class="card">
+            <h3>主机名要相符</h3>
+            <p>工作台只接受这次启动的本机地址。用别的主机名来访问会被拒绝。这不能代替「只绑定回环」这一层。</p>
+          </article>
+          <article class="card">
+            <h3>配对不是账号</h3>
+            <p>开始分析前，设置页给这台浏览器一次本机授权。配对码不进地址栏，也不出现在公网站。打开页面本身不需要配对。</p>
+          </article>
+          <article class="card">
+            <h3>视频不进公网</h3>
+            <p>浏览器提交路径和参数。多 GB 的录像不经过这个网站。公网站没有分析接口，也不能读取客户工作区。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="prose">
+        <h2>显卡</h2>
+        <p>运行时设备可以是 auto、cpu 或 cuda。auto 在看得到 CUDA 时用 CUDA 和 FP16，否则用 CPU 和 FP32。设置页的探测结果只描述这台电脑。官网截图里的「不可用」是截图环境没有 PyTorch，不是产品上限。</p>
+        <p>显存不够时，把批大小或推理边长调小。这些参数在本机配置或工作台里改，不在公网站上代填。</p>
+        <p><a class="text-link" href="start.html#device">去本机入口看如何打开设置</a></p>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-grid">
+        <div>
+          <p class="footer-brand"><strong data-brand="name">哲诚</strong> <span data-brand="nameEn">Zhecheng</span></p>
+          <p data-brand="product">哲诚足球 AI 平台</p>
+          <p>分析程序跑在你的电脑上，也跑在客户的电脑上。公网官网不接收比赛视频，也不做 AI 计算。</p>
+        </div>
+        <div>
+          <p class="footer-label">页面</p>
+          <a href="index.html">首页</a>
+          <a href="product.html">产品</a>
+          <a href="technology.html">技术与安全</a>
+          <a href="solutions.html">解决方案</a>
+          <a href="about.html">关于我们</a>
+        </div>
+        <div>
+          <p class="footer-label">本机程序</p>
+          <a href="start.html">进入平台</a>
+          <a class="url" href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>
+          <a href="download.html">安装包</a>
+        </div>
+        <div>
+          <p class="footer-label">联系</p>
+          <a class="phone" href="tel:+8619733418316">19733418316</a>
+          <p>公开联系方式是这部电话。这里不填写地址。</p>
+        </div>
+      </div>
+      <p class="footer-note">安装包尚未提供。页面不写死公网域名。名称集中在 brand.js，正文里写着相同的默认文字。</p>
+    </div>
+  </footer>
+  <script src="brand.js"></script>
+  <script src="site.js"></script>
+</body>
+</html>

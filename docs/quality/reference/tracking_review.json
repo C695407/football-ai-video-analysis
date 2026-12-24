@@ -1,0 +1,20 @@
+{
+  "schema": "pitchsight.tracking_review.v1",
+  "checked_at": "2026-12-24",
+  "reviewer_role": "independent_quality_review",
+  "continuous_viewing_done": false,
+  "formal_metrics_reported": false,
+  "notes": "No clip was watched continuously. Identity switches, broken tracks, and false reconnections are not listed because the footage and Codex track IDs were not available. Temporary reference IDs will be assigned only after viewing.",
+  "events": [],
+  "pending_fields": [
+    "clip_id",
+    "start_sec",
+    "end_sec",
+    "event_type",
+    "involved_ids",
+    "temporary_reference_ids",
+    "evidence_frames",
+    "status"
+  ],
+  "status": "pending_footage"
+}

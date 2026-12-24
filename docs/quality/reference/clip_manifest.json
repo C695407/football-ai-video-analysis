@@ -1,0 +1,72 @@
+{
+  "schema": "pitchsight.clip_manifest.v1",
+  "checked_at": "2026-12-24",
+  "alignment_status": "blocked_missing_source",
+  "notes": "Cloud workspace, GitHub branches, and this review environment contain no source video, clip files, checksums, or Codex output directories. Do not invent start times or hashes.",
+  "preferred_source": "existing_test_set_if_present",
+  "fallback_plan": {
+    "clip_count": 3,
+    "clip_duration_sec": 20,
+    "required_coverage": [
+      "players_spread",
+      "occlusion_and_crossing",
+      "distant_small_targets"
+    ],
+    "debug_clip_count": 1,
+    "holdout_clip_count": 2
+  },
+  "historical_unverified_run": {
+    "mentioned_path": "outputs/20261204T125313Z-ae642c0f/tracks.jsonl",
+    "present_in_this_workspace": false,
+    "source_video": null,
+    "sha256": null,
+    "usable_as_current_evidence": false
+  },
+  "clips": [
+    {
+      "clip_id": "debug-spread",
+      "role": "debug",
+      "coverage": "players_spread",
+      "source_path": null,
+      "source_sha256": null,
+      "clip_path": null,
+      "clip_sha256": null,
+      "start_sec": null,
+      "end_sec": null,
+      "duration_sec": 20,
+      "fps": null,
+      "timestamp_basis": null,
+      "status": "pending_source"
+    },
+    {
+      "clip_id": "holdout-occlusion",
+      "role": "holdout",
+      "coverage": "occlusion_and_crossing",
+      "source_path": null,
+      "source_sha256": null,
+      "clip_path": null,
+      "clip_sha256": null,
+      "start_sec": null,
+      "end_sec": null,
+      "duration_sec": 20,
+      "fps": null,
+      "timestamp_basis": null,
+      "status": "pending_source"
+    },
+    {
+      "clip_id": "holdout-distant",
+      "role": "holdout",
+      "coverage": "distant_small_targets",
+      "source_path": null,
+      "source_sha256": null,
+      "clip_path": null,
+      "clip_sha256": null,
+      "start_sec": null,
+      "end_sec": null,
+      "duration_sec": 20,
+      "fps": null,
+      "timestamp_basis": null,
+      "status": "pending_source"
+    }
+  ]
+}

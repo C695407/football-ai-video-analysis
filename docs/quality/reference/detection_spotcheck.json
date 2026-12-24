@@ -1,0 +1,24 @@
+{
+  "schema": "pitchsight.detection_spotcheck.v1",
+  "checked_at": "2026-12-24",
+  "reviewer_role": "independent_quality_review",
+  "footage_watched": false,
+  "model_output_used_as_truth": false,
+  "ai_assisted": false,
+  "notes": "No source video or clip was available. Visible counts are not filled. Do not treat this file as a completed spot check.",
+  "frames": [],
+  "pending_fields": [
+    "clip_id",
+    "timestamp_sec",
+    "frame_idx",
+    "visible_players",
+    "visible_goalkeepers",
+    "visible_referees",
+    "visible_sideline_people",
+    "blurred",
+    "occluded",
+    "out_of_frame",
+    "status"
+  ],
+  "status": "pending_footage"
+}

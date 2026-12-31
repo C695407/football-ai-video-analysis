@@ -20,6 +20,7 @@ _CLASS_COLORS_BGR: dict[str, tuple[int, int, int]] = {
     "player": (40, 180, 40),
     "goalkeeper": (200, 120, 20),
     "referee": (0, 200, 220),
+    "staff": (160, 160, 160),
     "ball": (40, 140, 255),
 }
 

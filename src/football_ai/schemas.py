@@ -15,6 +15,7 @@ from typing import Any
 
 STAGE_NAMES: tuple[str, ...] = (
     "detect",
+    "roles",
     "track",
     "jersey_ocr",
     "calibrate",

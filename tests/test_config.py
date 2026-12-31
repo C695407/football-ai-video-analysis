@@ -42,6 +42,10 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.detection.class_map["goalkeeper"] == "goalkeeper"
     assert config.detection.class_map["referee"] == "referee"
     assert config.detection.class_map["ball"] == "ball"
+    assert config.roles.team_similarity_thresh == 0.62
+    assert config.roles.min_feature_boxes == 8
+    assert config.roles.end_zone_fraction == 0.18
+    assert config.roles.link_iou == 0.30
     assert config.tracking.track_high_thresh == 0.5
     assert config.tracking.track_low_thresh == 0.1
     assert config.tracking.new_track_thresh == 0.55
@@ -85,6 +89,7 @@ def test_builtin_defaults_match_hardware_budget():
     assert config.report.min_speed_samples == 4
     assert config.quality.short_visible_track_sec is None
     assert config.stages.detect is True
+    assert config.stages.roles is True
     assert config.stages.track is True
     assert config.stages.jersey_ocr is True
     assert config.stages.calibrate is True

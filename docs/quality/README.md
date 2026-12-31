@@ -10,5 +10,6 @@
 | [reference/detection_spotcheck.json](reference/detection_spotcheck.json) | 检测抽检记录。未看画面前不填人数 |
 | [reference/tracking_review.json](reference/tracking_review.json) | 身份交换、断轨和错误接回的连续审查记录 |
 | [INDEPENDENT_REVIEW.md](INDEPENDENT_REVIEW.md) | 本轮独立审查报告 |
+| [GSR01_INDEPENDENT_REVIEW.md](GSR01_INDEPENDENT_REVIEW.md) | D 方案消融结果分析，以及裁判和门将的准确率问题 |
 
 媒体文件不入库。路径只写在本机核对记录里，不写进默认配置。

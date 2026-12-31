@@ -149,26 +149,28 @@ def test_default_pipeline_runs_detect_track_and_jersey_ocr():
     stages = default_stages()
     assert [stage.name for stage in stages] == list(STAGE_NAMES)
     assert isinstance(stages[0], DetectStage)
+    from football_ai.roles.stage import RoleStage
     from football_ai.tracking.stage import TrackStage
 
-    assert isinstance(stages[1], TrackStage)
+    assert isinstance(stages[1], RoleStage)
+    assert isinstance(stages[2], TrackStage)
     from football_ai.jersey.stage import JerseyOCRStage
 
-    assert isinstance(stages[2], JerseyOCRStage)
+    assert isinstance(stages[3], JerseyOCRStage)
     from football_ai.calibration.stage import CalibrateStage
     from football_ai.metrics.stage import MetricsStage
 
-    assert isinstance(stages[3], CalibrateStage)
-    assert isinstance(stages[4], MetricsStage)
+    assert isinstance(stages[4], CalibrateStage)
+    assert isinstance(stages[5], MetricsStage)
     from football_ai.report.stage import ReportStage
 
-    assert isinstance(stages[5], ReportStage)
+    assert isinstance(stages[6], ReportStage)
     from football_ai.quality.stage import QualityStage
 
-    assert isinstance(stages[6], QualityStage)
+    assert isinstance(stages[7], QualityStage)
     from football_ai.export.stage import ExportTracksStage
 
-    assert isinstance(stages[7], ExportTracksStage)
+    assert isinstance(stages[8], ExportTracksStage)
 
 
 def test_plan_respects_window_stride_and_max_frames():

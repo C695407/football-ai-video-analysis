@@ -692,10 +692,10 @@ def test_quality_stage_can_be_skipped(monkeypatch, tmp_path: Path):
     config = replace(config, stages=replace(config.stages, detect=False, quality=False))
     run_dir = tmp_path / "run"
     manifest = execute_run(config, run_dir=run_dir, run_id="skip-quality")
-    assert manifest.stages[5].name == "report"
-    assert manifest.stages[5].status == STATUS_SUCCEEDED
-    assert manifest.stages[6].name == "quality"
-    assert manifest.stages[6].status == STATUS_SKIPPED
+    assert manifest.stages[6].name == "report"
+    assert manifest.stages[6].status == STATUS_SUCCEEDED
+    assert manifest.stages[7].name == "quality"
+    assert manifest.stages[7].status == STATUS_SKIPPED
     assert (run_dir / "report.json").is_file()
     assert not (run_dir / "quality_report.json").exists()
     assert not (run_dir / "quality_report.html").exists()

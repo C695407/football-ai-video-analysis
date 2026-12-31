@@ -117,7 +117,13 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert detect.status == STATUS_SKIPPED
     assert detect.enabled is False
     assert detect.elapsed_sec == 0.0
-    track = manifest.stages[1]
+    roles = manifest.stages[1]
+    assert roles.name == "roles"
+    assert roles.status == STATUS_SUCCEEDED
+    assert roles.metrics is not None
+    assert roles.metrics["frames_processed"] == 0
+    assert roles.metrics["relabeled"] == 0
+    track = manifest.stages[2]
     assert track.name == "track"
     assert track.status == STATUS_SUCCEEDED
     assert track.metrics is not None
@@ -126,7 +132,7 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert track.metrics["unique_track_ids"] == 0
     assert track.metrics["unique_entity_ids"] == 0
     assert track.metrics["shot_cuts_detected"] == 0
-    jersey = manifest.stages[2]
+    jersey = manifest.stages[3]
     assert jersey.name == "jersey_ocr"
     assert jersey.status == STATUS_SUCCEEDED
     assert jersey.metrics is not None
@@ -137,23 +143,23 @@ def test_disabled_stage_is_skipped(monkeypatch, tmp_path: Path):
     assert jersey.metrics["merged_entities_count"] == 0
     assert jersey.metrics["backend_used"] == "rapidocr"
     assert jersey.metrics["elapsed_sec"] == jersey.elapsed_sec
-    assert manifest.stages[3].name == "calibrate"
-    assert manifest.stages[3].status == STATUS_SUCCEEDED
-    assert manifest.stages[3].metrics["shots_evaluated"] == 0
-    assert manifest.stages[3].metrics["points_projected"] == 0
-    assert manifest.stages[4].name == "metrics"
+    assert manifest.stages[4].name == "calibrate"
     assert manifest.stages[4].status == STATUS_SUCCEEDED
-    assert manifest.stages[4].metrics["players_scored"] == 0
-    assert manifest.stages[4].metrics["heatmaps_written"] >= 1
-    assert manifest.stages[5].name == "report"
+    assert manifest.stages[4].metrics["shots_evaluated"] == 0
+    assert manifest.stages[4].metrics["points_projected"] == 0
+    assert manifest.stages[5].name == "metrics"
     assert manifest.stages[5].status == STATUS_SUCCEEDED
-    assert manifest.stages[6].name == "quality"
+    assert manifest.stages[5].metrics["players_scored"] == 0
+    assert manifest.stages[5].metrics["heatmaps_written"] >= 1
+    assert manifest.stages[6].name == "report"
     assert manifest.stages[6].status == STATUS_SUCCEEDED
-    assert manifest.stages[7].name == "export_tracks"
+    assert manifest.stages[7].name == "quality"
     assert manifest.stages[7].status == STATUS_SUCCEEDED
-    assert manifest.stages[7].metrics is not None
-    assert manifest.stages[7].metrics["sampling_method"] == "actual_frames_only"
-    assert manifest.stages[7].metrics["frames"] == 0
+    assert manifest.stages[8].name == "export_tracks"
+    assert manifest.stages[8].status == STATUS_SUCCEEDED
+    assert manifest.stages[8].metrics is not None
+    assert manifest.stages[8].metrics["sampling_method"] == "actual_frames_only"
+    assert manifest.stages[8].metrics["frames"] == 0
     report_path = tmp_path / "run" / "report.json"
     html_path = tmp_path / "run" / "report.html"
     quality_path = tmp_path / "run" / "quality_report.json"

@@ -42,6 +42,17 @@ detection:
     referee: referee
     ball: ball
 
+roles:
+  # After detection, a person the model called player is kept as a player when
+  # the shirt matches one of the two team colors. A shirt that matches neither
+  # team is a goalkeeper near either end of the visible formation, a referee
+  # inside that formation, or sideline staff outside it. Goalkeepers stay in
+  # player statistics. Referees and staff do not.
+  team_similarity_thresh: 0.62
+  min_feature_boxes: 8
+  end_zone_fraction: 0.18
+  link_iou: 0.30
+
 tracking:
   # ByteTrack-style association inside one camera shot. The ball is matched
   # separately from players, so those ids never mix. track_buffer is source
@@ -148,6 +159,7 @@ quality:
 
 stages:
   detect: true
+  roles: true
   track: true
   jersey_ocr: true
   calibrate: true

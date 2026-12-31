@@ -1,6 +1,7 @@
 """Run enabled stages and record status plus timing in the run manifest.
 
-The detect stage reads frames and writes ``detections.jsonl``. The track stage
+The detect stage reads frames and writes ``detections.jsonl``. The roles stage
+relabels goalkeepers, referees, and sideline staff on that file. The track stage
 reads those detections and writes ``tracks.jsonl``. The jersey OCR stage reads
 tracks, votes shirt numbers, and writes ``identities.json``. Calibration
 projects foot points into meters. Metrics writes distance, speed, sprints, and
@@ -98,6 +99,7 @@ class RunContext:
 
 _PHASE_NOTES: dict[str, str] = {
     "detect": "Player detection is not implemented in this phase.",
+    "roles": "Role labels for goalkeepers, referees, and staff are not implemented in this phase.",
     "track": "Player tracking is not implemented in this phase.",
     "jersey_ocr": "Jersey-number OCR is not implemented in this phase.",
     "calibrate": "Pitch calibration is not implemented in this phase.",
@@ -127,7 +129,8 @@ class PlaceholderStage:
 def default_stages() -> list[Stage]:
     """Return the contract stages in manifest order.
 
-    ``detect`` is the player and ball detector. ``track`` associates those
+    ``detect`` is the player and ball detector. ``roles`` separates goalkeepers,
+    referees, and sideline staff from outfield players. ``track`` associates those
     boxes within a shot and links appearance across shot cuts. ``jersey_ocr``
     reads shirt numbers and writes canonical player identities. ``calibrate``
     maps a shot onto the pitch in meters. ``metrics`` writes distance, speed,
@@ -145,12 +148,15 @@ def default_stages() -> list[Stage]:
     from football_ai.metrics.stage import MetricsStage
     from football_ai.quality.stage import QualityStage
     from football_ai.report.stage import ReportStage
+    from football_ai.roles.stage import RoleStage
     from football_ai.tracking.stage import TrackStage
 
     stages: list[Stage] = []
     for name in STAGE_NAMES:
         if name == "detect":
             stages.append(DetectStage())
+        elif name == "roles":
+            stages.append(RoleStage())
         elif name == "track":
             stages.append(TrackStage())
         elif name == "jersey_ocr":

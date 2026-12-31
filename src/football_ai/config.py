@@ -40,6 +40,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "runtime",
         "stages",
         "detection",
+        "roles",
         "tracking",
         "jersey_ocr",
         "calibration",
@@ -65,6 +66,14 @@ _DETECTION_KEYS = frozenset(
         "max_frames",
         "save_annotated_video",
         "class_map",
+    }
+)
+_ROLES_KEYS = frozenset(
+    {
+        "team_similarity_thresh",
+        "min_feature_boxes",
+        "end_zone_fraction",
+        "link_iou",
     }
 )
 _TRACKING_KEYS = frozenset(
@@ -199,6 +208,23 @@ class DetectionConfig:
     max_frames: int | None = None
     save_annotated_video: bool = False
     class_map: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CLASS_MAP))
+
+
+@dataclass(frozen=True)
+class RolesConfig:
+    """Shirt-color and formation rules that separate roles after detection.
+
+    The default detector labels every person as a player. A shirt that matches
+    one of the two team colors stays a player. A shirt that matches neither
+    team is a goalkeeper near either end of the visible formation, a referee
+    inside that formation, or sideline staff outside it. When the two team
+    colors cannot be separated, labels stay as the detector wrote them.
+    """
+
+    team_similarity_thresh: float = 0.62
+    min_feature_boxes: int = 8
+    end_zone_fraction: float = 0.18
+    link_iou: float = 0.30
 
 
 @dataclass(frozen=True)
@@ -347,6 +373,7 @@ class StageToggles:
     """Which later-phase stages a run should attempt."""
 
     detect: bool = True
+    roles: bool = True
     track: bool = True
     jersey_ocr: bool = True
     calibrate: bool = True
@@ -370,6 +397,7 @@ class RunConfig:
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     stages: StageToggles = field(default_factory=StageToggles)
     detection: DetectionConfig = field(default_factory=DetectionConfig)
+    roles: RolesConfig = field(default_factory=RolesConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
     jersey_ocr: JerseyOCRConfig = field(default_factory=JerseyOCRConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
@@ -430,6 +458,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
     runtime_data = _section(data, "runtime", _RUNTIME_KEYS)
     stage_data = _section(data, "stages", _STAGE_KEYS)
     detection_data = _section(data, "detection", _DETECTION_KEYS)
+    roles_data = _section(data, "roles", _ROLES_KEYS)
     tracking_data = _section(data, "tracking", _TRACKING_KEYS)
     jersey_data = _section(data, "jersey_ocr", _JERSEY_KEYS)
     calibration_data = _section(data, "calibration", _CALIBRATION_KEYS)
@@ -478,6 +507,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
             stage_values[name] = _as_bool(stage_data[name], f"stages.{name}")
     stages = StageToggles(**stage_values)
     detection_config = _detection_from_section(base.detection, detection_data)
+    roles_config = _roles_from_section(base.roles, roles_data)
     tracking_config = _tracking_from_section(base.tracking, tracking_data)
     jersey_config = _jersey_from_section(base.jersey_ocr, jersey_data)
     calibration_config = _calibration_from_section(base.calibration, calibration_data)
@@ -490,6 +520,7 @@ def config_from_mapping(data: dict[str, object]) -> RunConfig:
         runtime=runtime_config,
         stages=stages,
         detection=detection_config,
+        roles=roles_config,
         tracking=tracking_config,
         jersey_ocr=jersey_config,
         calibration=calibration_config,
@@ -608,6 +639,7 @@ def validate_config(config: RunConfig, *, require_video: bool = False) -> None:
     if not str(config.output.directory).strip():
         raise ConfigError("output.directory must not be empty.")
     _validate_detection(config.detection)
+    _validate_roles(config.roles)
     _validate_tracking(config.tracking)
     _validate_jersey(config.jersey_ocr)
     _validate_calibration(config.calibration)
@@ -759,6 +791,48 @@ def _validate_detection(detection: DetectionConfig) -> None:
             "to output labels (for example person: player)."
         )
     _as_class_map(detection.class_map)
+
+
+def _roles_from_section(base: RolesConfig, data: dict[str, object]) -> RolesConfig:
+    config = base
+    if "team_similarity_thresh" in data:
+        config = replace(
+            config,
+            team_similarity_thresh=_as_unit_interval(
+                data["team_similarity_thresh"],
+                "roles.team_similarity_thresh",
+            ),
+        )
+    if "min_feature_boxes" in data:
+        config = replace(
+            config,
+            min_feature_boxes=_as_positive_int(data["min_feature_boxes"], "roles.min_feature_boxes"),
+        )
+    if "end_zone_fraction" in data:
+        config = replace(
+            config,
+            end_zone_fraction=_as_unit_interval(data["end_zone_fraction"], "roles.end_zone_fraction"),
+        )
+    if "link_iou" in data:
+        config = replace(config, link_iou=_as_unit_interval(data["link_iou"], "roles.link_iou"))
+    return config
+
+
+def _validate_roles(roles: RolesConfig) -> None:
+    thresh = _as_unit_interval(roles.team_similarity_thresh, "roles.team_similarity_thresh")
+    if thresh <= 0.0:
+        raise ConfigError(f"roles.team_similarity_thresh must be > 0, got {roles.team_similarity_thresh!r}.")
+    boxes = _as_positive_int(roles.min_feature_boxes, "roles.min_feature_boxes")
+    if boxes < 2:
+        raise ConfigError(f"roles.min_feature_boxes must be >= 2, got {roles.min_feature_boxes}.")
+    fraction = _as_unit_interval(roles.end_zone_fraction, "roles.end_zone_fraction")
+    if not 0.0 < fraction <= 0.5:
+        raise ConfigError(
+            f"roles.end_zone_fraction must be greater than 0 and at most 0.5, got {roles.end_zone_fraction!r}."
+        )
+    iou = _as_unit_interval(roles.link_iou, "roles.link_iou")
+    if iou <= 0.0:
+        raise ConfigError(f"roles.link_iou must be > 0, got {roles.link_iou!r}.")
 
 
 def _tracking_from_section(base: TrackingConfig, data: dict[str, object]) -> TrackingConfig:

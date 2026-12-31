@@ -551,11 +551,11 @@ def test_export_stage_can_be_skipped(monkeypatch, tmp_path: Path):
     config = replace(config, stages=replace(config.stages, detect=False, export_tracks=False))
     run_dir = tmp_path / "run"
     manifest = execute_run(config, run_dir=run_dir, run_id="skip-export")
-    export_stage = manifest.stages[7]
+    export_stage = manifest.stages[8]
     assert export_stage.name == "export_tracks"
     assert export_stage.status == STATUS_SKIPPED
-    assert manifest.stages[6].name == "quality"
-    assert manifest.stages[6].status == STATUS_SUCCEEDED
+    assert manifest.stages[7].name == "quality"
+    assert manifest.stages[7].status == STATUS_SUCCEEDED
     assert (run_dir / "quality_report.json").is_file()
     assert (run_dir / "report.json").is_file()
     assert not (run_dir / "standard_tracks.jsonl").exists()

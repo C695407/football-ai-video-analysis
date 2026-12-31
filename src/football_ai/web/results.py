@@ -35,6 +35,7 @@ _CLASS_LABELS = {
     "player": "球员",
     "goalkeeper": "门将",
     "referee": "裁判",
+    "staff": "场边人员",
     "ball": "球",
 }
 _SOURCE_LABELS = {
